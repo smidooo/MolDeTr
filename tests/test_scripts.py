@@ -89,6 +89,72 @@ def test_aggregate_reproduces_paper_medians():
 
 
 @pytest.mark.unit
+def test_aggregate_reports_distinct_subsets_and_keeps_legacy_json(tmp_path: Path) -> None:
+    """An all-pair MAE must never be labelled as the correct-class or article statistic."""
+    output = tmp_path / "metrics.json"
+    r = _run("scripts/aggregate_experimental.py", "--json", str(output))
+    assert r.returncode == 0, r.stderr
+    assert (
+        "All matched pairs: n=215 | shift observations=215 | coupling observations=123" in r.stdout
+    )
+    assert "Correct proton class pairs: n=198 | shift observations=198" in r.stdout
+    assert "MAE |dd| = 1.398 Hz" in r.stdout
+    assert "MAE |dd| = 1.368 Hz" in r.stdout
+    assert "subset provenance unresolved" in r.stdout
+    data = json.loads(output.read_text(encoding="utf-8"))
+    assert data["median_abs_dshift_hz"] == pytest.approx(0.8985882624983788)
+    assert data["median_abs_dJ_hz"] == pytest.approx(0.19885148455529666)
+    assert data["proton_count_overall"] == pytest.approx(608 / 650)
+    assert data["proton_count_matched"] == pytest.approx(198 / 215)
+    all_pairs = data["subsets"]["all_matched_pairs"]
+    correct = data["subsets"]["correct_proton_class_pairs"]
+    assert (all_pairs["n_pairs"], all_pairs["n_shift_observations"]) == (215, 215)
+    assert (correct["n_pairs"], correct["n_shift_observations"]) == (198, 198)
+    assert all_pairs["n_couplings"] == correct["n_couplings"] == 123
+    assert all_pairs["mae_dshift_hz"] == pytest.approx(1.3976080556871195)
+    assert correct["mae_dshift_hz"] == pytest.approx(1.3684790646580913)
+
+
+@pytest.mark.unit
+def test_aggregate_subset_denominators_follow_observations(tmp_path: Path) -> None:
+    """Missing shifts and a wrong proton class must change the right denominators only."""
+    fixture = tmp_path / "pairs.json"
+    fixture.write_text(
+        json.dumps(
+            [
+                [
+                    {
+                        "proton_count": 1,
+                        "chemical_shift_in_points": 5.12,
+                        "coupling_constants": [9],
+                    },
+                    {"proton_count": 1, "chemical_shift_in_points": 0, "coupling_constants": [7]},
+                ],
+                [
+                    {"proton_count": 2, "chemical_shift_in_points": 51.2},
+                    {"proton_count": 1, "chemical_shift_in_points": 0},
+                ],
+                [{"proton_count": 2}, {"proton_count": 2}],
+            ]
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    output = tmp_path / "metrics.json"
+    r = _run(
+        "scripts/aggregate_experimental.py", "--matched-pairs", str(fixture), "--json", str(output)
+    )
+    assert r.returncode == 0, r.stderr
+    subsets = json.loads(output.read_text())["subsets"]
+    all_pairs, correct = subsets["all_matched_pairs"], subsets["correct_proton_class_pairs"]
+    assert (all_pairs["n_pairs"], all_pairs["n_shift_observations"]) == (3, 2)
+    assert (correct["n_pairs"], correct["n_shift_observations"]) == (2, 1)
+    assert all_pairs["mae_dshift_hz"] == pytest.approx(5.5)
+    assert correct["mae_dshift_hz"] == pytest.approx(1)
+    assert all_pairs["n_couplings"] == correct["n_couplings"] == 1
+
+
+@pytest.mark.unit
 def test_aggregate_json_is_valid(tmp_path):
     out = tmp_path / "metrics.json"
     r = _run("scripts/aggregate_experimental.py", "--json", str(out))
@@ -351,3 +417,49 @@ def test_the_version_guard_refuses_a_record_the_release_did_not_mint():
         "weekly cron relies on"
     )
     assert target_version_matches({}, ""), "an empty expectation must behave as no expectation"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("total", ["0", "-1", "239"])
+def test_aggregate_rejects_a_total_query_count_the_data_cannot_fit_in(total: str) -> None:
+    """215 matched + 20 false-positive + 5 missed labels occupy 240 queries; fewer is impossible."""
+    r = _run("scripts/aggregate_experimental.py", "--total-queries", total)
+    assert r.returncode != 0
+    assert "--total-queries" in (r.stderr + r.stdout)
+    assert "proton-count accuracy (overall)" not in r.stdout, (
+        "an impossible count was still reported"
+    )
+
+
+@pytest.mark.unit
+def test_aggregate_accepts_the_smallest_possible_query_count_with_no_empty_slots(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "m.json"
+    r = _run("scripts/aggregate_experimental.py", "--total-queries", "240", "--json", str(out))
+    assert r.returncode == 0, r.stderr
+    allq = json.loads(out.read_text(encoding="utf-8"))["denominators"]["all_queries"]
+    assert (allq["numerator"], allq["denominator"], allq["correct_empty_queries"]) == (198, 240, 0)
+
+
+@pytest.mark.unit
+def test_aggregate_json_names_every_numerator_denominator_and_scope(tmp_path: Path) -> None:
+    out = tmp_path / "m.json"
+    r = _run("scripts/aggregate_experimental.py", "--json", str(out))
+    assert r.returncode == 0, r.stderr
+    data = json.loads(out.read_text(encoding="utf-8"))
+    d = data["denominators"]
+    assert (d["matched_pairs"]["numerator"], d["matched_pairs"]["denominator"]) == (198, 215)
+    assert (d["real_labels"]["numerator"], d["real_labels"]["denominator"]) == (198, 220)
+    assert (d["all_queries"]["numerator"], d["all_queries"]["denominator"]) == (608, 650)
+    assert d["all_queries"]["correct_empty_queries"] == 410
+    assert d["unmatched_predictions"] == 20 and d["unmatched_labels"] == 5
+    for key in ("matched_pairs", "real_labels", "all_queries"):
+        assert d[key]["accuracy"] == pytest.approx(d[key]["numerator"] / d[key]["denominator"])
+        assert d[key]["scope"]
+    assert "supplied by the caller" in d["all_queries"]["scope"]
+    # the four legacy fields keep their keys and values
+    assert data["proton_count_overall"] == pytest.approx(608 / 650)
+    assert data["proton_count_matched"] == pytest.approx(198 / 215)
+    assert data["median_abs_dshift_hz"] == pytest.approx(0.8985882624983788)
+    assert data["median_abs_dJ_hz"] == pytest.approx(0.19885148455529666)

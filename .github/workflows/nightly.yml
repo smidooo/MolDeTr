@@ -1,10 +1,12 @@
 name: Nightly (real checkpoint)
 
-# The `model`-marked tests have never run anywhere but a maintainer's laptop. They are not thin:
-# `tests/test_model_contract.py` carries a vanillin oracle captured from a live decode against
-# checkpoint md5 faf842d1a1d8beae67e0544e28f226b5, asserting delta and J to tolerance, and
-# `tests/test_scripts_local.py` covers the checkpoint-gated success paths of the entry points. The
-# work here is therefore NOT to write a reproduction check -- one already exists -- but to execute it.
+# Purpose of this lane: execute the checkpoint-gated `model`-marked tests that the fast per-PR lanes
+# deliberately skip. They are not thin: `tests/test_model_contract.py` carries a vanillin oracle
+# captured from a live decode against checkpoint md5 faf842d1a1d8beae67e0544e28f226b5, asserting
+# delta and J to tolerance, and `tests/test_scripts_local.py` covers the checkpoint-gated success
+# paths of the entry points. The work here is therefore NOT to write a reproduction check -- one
+# already exists -- but to execute the tests already defined. (Historically they ran only on a
+# maintainer's machine; this file makes no claim about when or where else they have run.)
 #
 # Why nightly rather than per-PR: the checkpoint is 974 MB. Cached it is cheap, but a cold cache is
 # not something to put in front of every push.
@@ -42,9 +44,11 @@ jobs:
         # `eval` too, unlike the fast lane: scripts/evaluate_synthetic.py imports seaborn at module
         # scope, and this is the job that actually runs the entry points rather than skipping them.
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip "setuptools>=84.1.0"
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,app,eval]"
+          # `browser` is installed only so module-level importorskips (pytest-playwright, axe) do not fire
+          # while COLLECTING deselected browser cases; no browser binary is needed to collect them.
+          pip install -e ".[dev,app,eval,browser]"
 
       - name: Restore the checkpoint from cache
         id: ckpt-cache
@@ -101,25 +105,26 @@ jobs:
           # because `find -name` recurses. Flattening makes the env var correct regardless of how
           # the deposit chooses to lay the archive out.
           unzip -j -q -o /tmp/experimental_rois.zip '*.npz' -d ~/.cache/moldetr/rois
-          # `-maxdepth 1`, deliberately: this must count what the consumers can actually see, not
-          # what exists somewhere underneath. A recursive count here is a reassuring number that
-          # proves nothing, which is how the layout bug survived its first run.
-          count=$(find ~/.cache/moldetr/rois -maxdepth 1 -name 'roi_S*.npz' | wc -l)
-          echo "roi npz directly in MOLDETR_ROI_NPZ_DIR: $count"
-          if [ "$count" -lt 13 ]; then
-            echo "::error::expected 13 ROI arrays at the top level, found $count"
-            exit 1
-          fi
+          # Names AND SHA256 content against tests/reference_outputs/roi_manifest.json: the 13
+          # archived files including roi_S5_R2 and excluding S11, byte for byte.
+          python -m scripts.verify_model_lane rois ~/.cache/moldetr/rois
 
       - name: Real-checkpoint tests
         env:
           MPLBACKEND: Agg
           MOLDETR_CHECKPOINT: /home/runner/.cache/moldetr/model_spin_system_ABCDEFG_exp2.pth
           MOLDETR_ROI_NPZ_DIR: /home/runner/.cache/moldetr/rois
-        # `-rs` because every test in this lane is skip-guarded on the artifacts above. Without the
-        # skip reasons printed, a job that fetched nothing usable still exits 0 and reports "no
-        # failures" -- which is the precise failure mode this whole effort exists to remove.
-        run: pytest -q -rs -m model --junitxml=/tmp/model-results.xml
+          SOURCE_SHA: ${{ github.sha }}
+          MODEL_JUNIT: ${{ runner.temp }}/model-results.xml
+          MODEL_PLAN: ${{ runner.temp }}/model-plan.json
+        # Not a bare `pytest`: `scripts/verify_model_lane.py run` collects the full node-ID set in a
+        # SEPARATE process, executes that same selection with `-rs` (every test in this lane is
+        # skip-guarded on the artifacts above, so skip reasons must be printed) and
+        # `xfail_strict=true`, then requires the executed junit to EQUAL the collected set, with no
+        # skip, xfail, failure, error, duplicate, missing or extra case. The commit is read before
+        # collection and after execution and must be `github.sha`. Rationale and what it does not
+        # cover: that script's docstring. `tests/test_model_lane_guard.py` pins this wiring.
+        run: python -m scripts.verify_model_lane run --source-sha "$SOURCE_SHA" --junit "$MODEL_JUNIT" --plan "$MODEL_PLAN" --roi-dir "$MOLDETR_ROI_NPZ_DIR"
 
       - name: Fail if the lane did not actually run the tests
         if: always()
@@ -133,50 +138,16 @@ jobs:
         # Now it asserts on tests that actually PASSED, read from the junit XML rather than parsed out
         # of terminal output. `if: always()` so a red test run still gets this diagnosis attached
         # instead of the step being skipped exactly when it would be most informative.
-        run: |
-          python - <<'PY'
-          import sys, xml.etree.ElementTree as ET
-
-          # stdlib ElementTree rather than defusedxml on purpose: this file is written by pytest in
-          # this same job seconds earlier, so there is no untrusted input and no XXE surface. Adding
-          # a dependency to satisfy a generic scanner would be cargo-cult.
-          tree = ET.parse("/tmp/model-results.xml")
-          cases = tree.iter("testcase")
-          passed, skipped = [], []
-          for case in cases:
-              name = f'{case.get("classname", "")}::{case.get("name", "")}'
-              if case.find("skipped") is not None:
-                  skipped.append(name)
-              elif case.find("failure") is None and case.find("error") is None:
-                  passed.append(name)
-
-          print(f"model-marked tests passed: {len(passed)}   skipped: {len(skipped)}")
-          for name in skipped:
-              print(f"  SKIPPED {name}")
-
-          # Named, not counted: the lane already passes more tests than the floor below, so a NEW
-          # test that silently skipped would still clear it. These must each have PASSED.
-          required = (
-              "test_gui_detect_reproduces_the_article_on_all_rois",
-              "test_the_gui_reads_an_upload_in_the_frame_the_labels_use",
-              "test_app_predict_table_is_the_decode_this_test_scores",
-              "test_evaluate_experimental_reproduces_paper_median",
-              "test_vanillin_oracle_reproduces_the_published_numbers",
-          )
-          missing = [r for r in required if not any(n.endswith("::" + r) for n in passed)]
-          if missing:
-              sys.exit(f"required model tests did not pass (failed or skipped): {missing}")
-
-          # 13 measured 2026-08-07. A floor, not equality: widening RECOVERY_PHENOTYPES raises it
-          # legitimately. Skips are not tolerated at all here -- every skip in this lane means an
-          # artifact this job is responsible for fetching did not arrive where the test looks for it.
-          if len(passed) < 13:
-              sys.exit(
-                  f"only {len(passed)} model-marked tests actually ran; expected at least 13. "
-                  "The lane fetched its artifacts but the tests could not find them — check the "
-                  "skip reasons above before assuming the model regressed."
-              )
-          PY
+        #
+        # Round three: it re-verifies from the PLAN the run recorded, not from its own say-so. The
+        # plan holds the separately collected node IDs, the commit, and the SHA256 of the junit that
+        # run produced, so a missing plan, a different junit or a different commit fails here.
+        env:
+          MOLDETR_ROI_NPZ_DIR: /home/runner/.cache/moldetr/rois
+          SOURCE_SHA: ${{ github.sha }}
+          MODEL_JUNIT: ${{ runner.temp }}/model-results.xml
+          MODEL_PLAN: ${{ runner.temp }}/model-plan.json
+        run: python -m scripts.verify_model_lane junit "$MODEL_JUNIT" --plan "$MODEL_PLAN" --source-sha "$SOURCE_SHA" --roi-dir "$MOLDETR_ROI_NPZ_DIR"
 
       - name: Report success to the freshness watch
         # Its `if:` names no status function, so GitHub still prepends the implicit `success()`:

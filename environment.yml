@@ -16,7 +16,7 @@ channels:
   - nvidia
   - conda-forge
 dependencies:
-  - python=3.10
+  - python=3.11
   - pytorch>=1.13
   - pytorch-cuda=11.7        # remove this line for a CPU-only install
   - fastai>=2.7,<2.9        # ceiling mirrors pyproject's model extra; see the L.starmap note there

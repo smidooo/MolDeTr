@@ -338,7 +338,9 @@ jobs:
         run: exit 1
 
       - name: Report success to the freshness watch
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         # Restricted to `schedule`/`workflow_dispatch`, same reasoning as `security.yml`'s
         # `freshness-ping` job: this step's point is "the scheduled check ran", and `release` is a
         # different, more frequent event this workflow also triggers on.

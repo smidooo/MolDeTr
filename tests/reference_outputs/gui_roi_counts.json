@@ -1,0 +1,589 @@
+{
+  "status": "candidate-pending-independent-model-execution",
+  "status_note": "Counts were measured once on 2026-10-30 from the unchanged-main GUI decode and have NOT been reproduced by an independent model execution on the release source. Treat them as a regression floor candidate, not as validated reference output, until the nightly model lane or a reviewer reruns them.",
+  "source_commit": "cdbbb8c667ced8eb1d7c547d4cdce93a14987af4",
+  "measured_date": "2026-10-30",
+  "instrument": "unchanged-main GUI decode, article-faithful matcher, CPU torch2.15.0+cpu, numpy2.5.4, scipy1.18.1",
+  "noise_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "threshold": 0.3,
+  "rois": {
+    "roi_S1": {
+      "matched": 15,
+      "correct": 15,
+      "fp": 5,
+      "fn": 0,
+      "labels": 15,
+      "classes": {
+        "1": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 5,
+          "fn": 0
+        },
+        "2": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 10,
+          "correct": 10,
+          "labels": 10,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S10": {
+      "matched": 15,
+      "correct": 15,
+      "fp": 0,
+      "fn": 0,
+      "labels": 15,
+      "classes": {
+        "1": {
+          "matched": 15,
+          "correct": 15,
+          "labels": 15,
+          "fp": 0,
+          "fn": 0
+        },
+        "2": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S12": {
+      "matched": 15,
+      "correct": 15,
+      "fp": 0,
+      "fn": 0,
+      "labels": 15,
+      "classes": {
+        "1": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "2": {
+          "matched": 10,
+          "correct": 10,
+          "labels": 10,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S13": {
+      "matched": 25,
+      "correct": 25,
+      "fp": 1,
+      "fn": 0,
+      "labels": 25,
+      "classes": {
+        "1": {
+          "matched": 25,
+          "correct": 25,
+          "labels": 25,
+          "fp": 1,
+          "fn": 0
+        },
+        "2": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S2": {
+      "matched": 16,
+      "correct": 15,
+      "fp": 7,
+      "fn": 9,
+      "labels": 25,
+      "classes": {
+        "1": {
+          "matched": 4,
+          "correct": 4,
+          "labels": 5,
+          "fp": 1,
+          "fn": 1
+        },
+        "2": {
+          "matched": 8,
+          "correct": 7,
+          "labels": 15,
+          "fp": 5,
+          "fn": 7
+        },
+        "3": {
+          "matched": 4,
+          "correct": 4,
+          "labels": 5,
+          "fp": 1,
+          "fn": 1
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S3": {
+      "matched": 20,
+      "correct": 20,
+      "fp": 0,
+      "fn": 0,
+      "labels": 20,
+      "classes": {
+        "1": {
+          "matched": 10,
+          "correct": 10,
+          "labels": 10,
+          "fp": 0,
+          "fn": 0
+        },
+        "2": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S4": {
+      "matched": 10,
+      "correct": 1,
+      "fp": 5,
+      "fn": 0,
+      "labels": 10,
+      "classes": {
+        "1": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 5,
+          "fn": 0
+        },
+        "2": {
+          "matched": 10,
+          "correct": 1,
+          "labels": 10,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S5": {
+      "matched": 15,
+      "correct": 15,
+      "fp": 0,
+      "fn": 0,
+      "labels": 15,
+      "classes": {
+        "1": {
+          "matched": 15,
+          "correct": 15,
+          "labels": 15,
+          "fp": 0,
+          "fn": 0
+        },
+        "2": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S5_R2": {
+      "matched": 10,
+      "correct": 10,
+      "fp": 0,
+      "fn": 0,
+      "labels": 10,
+      "classes": {
+        "1": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "2": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S6": {
+      "matched": 15,
+      "correct": 14,
+      "fp": 3,
+      "fn": 0,
+      "labels": 15,
+      "classes": {
+        "1": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 3,
+          "fn": 0
+        },
+        "2": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 10,
+          "correct": 9,
+          "labels": 10,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S7": {
+      "matched": 18,
+      "correct": 16,
+      "fp": 0,
+      "fn": 7,
+      "labels": 25,
+      "classes": {
+        "1": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "2": {
+          "matched": 8,
+          "correct": 6,
+          "labels": 15,
+          "fp": 0,
+          "fn": 7
+        },
+        "3": {
+          "matched": 5,
+          "correct": 5,
+          "labels": 5,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S8": {
+      "matched": 15,
+      "correct": 15,
+      "fp": 0,
+      "fn": 0,
+      "labels": 15,
+      "classes": {
+        "1": {
+          "matched": 15,
+          "correct": 15,
+          "labels": 15,
+          "fp": 0,
+          "fn": 0
+        },
+        "2": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    },
+    "roi_S9": {
+      "matched": 11,
+      "correct": 11,
+      "fp": 0,
+      "fn": 4,
+      "labels": 15,
+      "classes": {
+        "1": {
+          "matched": 1,
+          "correct": 1,
+          "labels": 5,
+          "fp": 0,
+          "fn": 4
+        },
+        "2": {
+          "matched": 10,
+          "correct": 10,
+          "labels": 10,
+          "fp": 0,
+          "fn": 0
+        },
+        "3": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "4": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        },
+        "6": {
+          "matched": 0,
+          "correct": 0,
+          "labels": 0,
+          "fp": 0,
+          "fn": 0
+        }
+      }
+    }
+  }
+}

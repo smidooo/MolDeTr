@@ -39,6 +39,12 @@ check that the target is actually tracked (`git ls-files`), not merely present.
 - [ ] **Bump `version` in `pyproject.toml` — and nothing else.** `CITATION.cff` deliberately carries
       no `version:` or `date-released:` field, because citation surfaces should pin the *concept*
       DOI, which always resolves to the latest release.
+- [ ] **Dropping the `py3.10` leg renames what branch protection can require.** If
+      `ubuntu-latest / py3.10` is still a required status context, a PR can never satisfy it again
+      and every merge blocks until an administrator replaces it (for example with the already
+      reporting `ubuntu-latest / py3.12`). Re-read protection with
+      `gh api repos/smidooo/MolDeTr/branches/main/protection` immediately before changing it. That
+      is an external setting this repository's files cannot apply, and it was not changed here.
 - [ ] **CI is green on `main`.** The merge-gating family is **14 legs, 7 of them required** (the two
       ubuntu legs plus the whole e2e tier). macOS and Windows stay advisory — read them anyway before
       a release, since advisory means unblocking, not unimportant. A commit carries 25 check-runs
@@ -54,8 +60,8 @@ check that the target is actually tracked (`git ls-files`), not merely present.
       it is not a link a reader of this repository can follow.
 - [ ] **Check the skip and deselect counts, not just the green tick.** A tier that silently skipped
       reports success. `-rs` is on the browser steps for exactly this reason.
-- [ ] **Anything Python 3.11+-only will pass locally and fail CI.** The local venv is 3.12; CI's
-      oldest leg is 3.10. The same asymmetry applies to dependency floors: `numpy` and `gradio` are
+- [ ] **Python 3.12-only code can pass locally and fail the oldest CI leg.** The local venv is 3.12;
+      CI's oldest leg is 3.11 (3.10 was dropped on 2026-11-09). The same asymmetry applies to dependency floors: `numpy` and `gradio` are
       pinned with a floor that only the dedicated floor jobs actually install.
 
 Changes reach `main` through numbered PRs, not direct pushes. Admin override would succeed —

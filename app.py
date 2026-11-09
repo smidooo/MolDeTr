@@ -4,8 +4,8 @@ Two tabs share the paper-branded theme (theme.py) and, on Detect, the interactiv
 (plotting.py):
 - **Detect**: load a 1-D ¹H NMR window (.npz/.npy), get the multiplet assignment table + an
   interactive annotated spectrum (drag to box-zoom, double-click resets), with CSV / JSON export.
-- **Simulate**: build a known spin system on the model's grid, optionally add training-range
-  distortions, detect, and compare against ground truth. Both tabs render with Plotly
+- **Simulate**: build a known spin system on the model's grid, optionally add distortions
+  (ranges in docs/SCOPE.md), detect, and compare against ground truth. Both tabs render with Plotly
   (``app_ui.plotting``); the ground-truth comparison uses ``comparison_figure``.
 
 Run locally:
@@ -27,6 +27,7 @@ the full set exists only for the paper's committed benchmark. See docs/SCOPE.md.
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -100,10 +101,11 @@ EXAMPLES_DIR = ROOT / "examples"
 def _is_bundled_example(path: Path) -> bool:
     """True only for a file that ships inside this repo's ``examples/`` directory.
 
-    Relative paths resolve against ``ROOT``, **not** the process CWD. ``build_ui()`` wires the
-    examples as relative paths (``"examples/roi_S10_example.npz"``), so a CWD-relative resolution
-    silently disarms the gate whenever the app is launched from another directory — invisible
-    today only because no bundled example needs pickle.
+    Relative paths resolve against ``ROOT``, **not** the process CWD. ``build_ui()`` now wires the
+    examples as absolute paths under ``EXAMPLES_DIR``, but a relative ``examples/...`` path must
+    still resolve here: a CWD-relative resolution would silently disarm the gate whenever the app
+    is launched from another directory — invisible today only because no bundled example needs
+    pickle.
 
     This cannot widen the gate: a relative path can only resolve inside ``examples/`` if such a
     file actually ships there, and uploads always arrive as absolute temp paths.
@@ -115,33 +117,142 @@ def _is_bundled_example(path: Path) -> bool:
         return False
 
 
+class CalibrationError(ValueError):
+    """A ppm calibration (the file's axis or the manual bounds) that cannot be trusted."""
+
+
+#: Largest accepted departure of ``ppm_axis_padded`` from a straight line, as a fraction of ONE
+#: point spacing. 1e-3 of a point is < 2e-4 Hz on the 0.195 Hz grid, far below the model's ~0.9 Hz
+#: median shift error, yet ~8 orders above the float64 rounding of the shipped axes (measured
+#: <= 6e-12 of a spacing on all 13 experimental ROIs). Rounding of a narrower stored dtype
+#: (float32 near 9 ppm is ~1e-6 ppm) is added on top, see :func:`_axis_tolerance`.
+AXIS_LINEARITY_TOL = 1e-3
+
+
+def _axis_tolerance(raw: NDArray[Any], values: NDArray[np.float64], step: float) -> float:
+    """Allowed |axis[i] - line[i]| in ppm: a fraction of one spacing plus the stored dtype's rounding."""
+    eps = np.finfo(raw.dtype).eps if raw.dtype.kind == "f" else np.finfo(np.float64).eps
+    return AXIS_LINEARITY_TOL * abs(step) + 2.0 * float(eps) * float(np.max(np.abs(values)))
+
+
+def _validate_ppm_axis(raw: object, n_samples: int) -> tuple[float, float]:
+    """Return ``(ppm_left, ppm_right)`` of a per-point axis, or raise :class:`CalibrationError`.
+
+    The caller only ever uses the two end values, so every other point must be proven consistent
+    with them here: reducing a bad axis to its ends manufactures a calibration the data never had.
+    Accepted: one finite, real value per spectrum sample (exactly ``INPUT_LENGTH``), strictly
+    monotonic and linear within :data:`AXIS_LINEARITY_TOL`; increasing or decreasing alike.
+    """
+    a = np.asarray(raw)
+    if a.ndim != 1:
+        raise CalibrationError(f"ppm_axis_padded must be a 1-D array, got shape {a.shape}")
+    if a.dtype.kind not in "fiu":
+        raise CalibrationError(f"ppm_axis_padded must hold real numeric values, got {a.dtype}")
+    n = a.shape[0]
+    if n != INPUT_LENGTH or n != n_samples:
+        raise CalibrationError(
+            f"ppm_axis_padded has {n} points but the spectrum has {n_samples}; both must be "
+            f"exactly {INPUT_LENGTH} (one ppm value per sample)"
+        )
+    x = a.astype(np.float64)
+    if not np.all(np.isfinite(x)):
+        raise CalibrationError("ppm_axis_padded contains NaN or Inf")
+    if x[0] == x[-1]:
+        raise CalibrationError(f"ppm_axis_padded first and last values are equal ({x[0]:g} ppm)")
+    # All-finite values can still overflow when subtracted (-1e308 .. +1e308); NaN > tol is False,
+    # so an unchecked NaN residual would pass the linearity test. Demand finite arithmetic.
+    with np.errstate(all="ignore"):
+        span = x[-1] - x[0]
+        d = np.diff(x)
+    if not math.isfinite(float(span)):
+        raise CalibrationError("ppm_axis_padded span overflows (not representable as a float64)")
+    if not (np.all(d > 0) or np.all(d < 0)):
+        raise CalibrationError(
+            "ppm_axis_padded must be strictly monotonic (increasing or decreasing)"
+        )
+    with np.errstate(all="ignore"):
+        step = span / (n - 1)
+        dev = float(np.max(np.abs(x - (x[0] + step * np.arange(n)))))
+        tol = _axis_tolerance(a, x, step)
+    if not (math.isfinite(step) and math.isfinite(dev) and math.isfinite(tol) and dev <= tol):
+        raise CalibrationError(
+            f"ppm_axis_padded must be linear (evenly spaced): it departs from a straight line by "
+            f"{dev:.3g} ppm = {dev / abs(step):.3g} point spacings (limit {AXIS_LINEARITY_TOL:g})"
+        )
+    return float(x[0]), float(x[-1])
+
+
+def _ppm_number(value: object, source: str) -> float:
+    """One ppm bound as a finite float, or :class:`CalibrationError` naming where it came from."""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):  # float(10**1000) raises OverflowError
+        raise CalibrationError(f"{source} ppm bounds must be numbers") from None
+    if not math.isfinite(number):
+        raise CalibrationError(f"{source} ppm bounds must be finite numbers (NaN or Inf given)")
+    return number
+
+
+def _validate_ppm_endpoints(left: object, right: object, source: str) -> tuple[float, float]:
+    """Two ppm bounds that are finite numbers and different, or :class:`CalibrationError`."""
+    lo, hi = _ppm_number(left, source), _ppm_number(right, source)
+    if lo == hi:
+        raise CalibrationError(
+            f"{source} ppm bounds must differ: left and right are equal ({lo:g})"
+        )
+    with np.errstate(all="ignore"):
+        span = hi - lo
+    if not math.isfinite(float(span)):
+        raise CalibrationError(f"{source} ppm bounds span overflows (not representable)")
+    return lo, hi
+
+
+def _npz_spectrum(data: Any) -> NDArray[Any]:
+    """The spectrum array of an opened archive: ``spectrum_padded``, ``spec``, else the first key."""
+    for key in ("spectrum_padded", "spec"):
+        if key in data:
+            return np.asarray(data[key])
+    return np.asarray(data[list(data.keys())[0]])
+
+
+def _npz_calibration(data: Any, n_samples: int, trusted: bool) -> dict:
+    """Calibration of an opened archive, ``{}`` when it carries none.
+
+    The per-point axis is preferred (correct for the ROI). ``metadata`` left/right_ppm span the full
+    spectrum and would mis-place peaks, so they are a fallback for TRUSTED files only. For an upload
+    the field is never read: unpickling executes code carried in the archive, and the input docs
+    promise that fields we do not use are ignored.
+    """
+    if "ppm_axis_padded" in data:
+        left, right = _validate_ppm_axis(data["ppm_axis_padded"], n_samples)
+        return {"ppm_left": left, "ppm_right": right}
+    if trusted and "metadata" in data:
+        md = data["metadata"].item()
+        left, right = md.get("left_ppm"), md.get("right_ppm")
+        if left is None and right is None:
+            return {"ppm_left": None, "ppm_right": None}
+        left, right = _validate_ppm_endpoints(left, right, "metadata")
+        return {"ppm_left": left, "ppm_right": right}
+    return {}
+
+
 def _load(path: str, *, trusted: bool = False):
     """Load a spectrum (+ ppm calibration if present) from .npz/.npy. Array is returned as-is
     (possibly complex) so the caller can surface the dtype; validation takes the real part.
 
     ``trusted`` is what enables pickle, and only files we ship get it. Unpickling executes code
-    carried in the archive, so an uploaded ``.npz`` must never take that path. The gate costs
-    nothing: the one branch that touches an object array is the ``metadata`` fallback below, which
-    is reached only when ``ppm_axis_padded`` is absent — and every bundled example has that axis.
+    carried in the archive, so an uploaded ``.npz`` must never take that path: with
+    ``allow_pickle=False`` an object array is refused before any payload is run, and the only field
+    that is an object array in the shipped format (``metadata``) is not read for an upload at all.
+    A malformed ppm axis raises :class:`CalibrationError` instead of becoming two end values.
     """
     p = Path(path)
-    cal: dict = {}
-    if p.suffix == ".npz":
-        # allow_pickle is gated on provenance, never on the caller's convenience.
-        data = np.load(p, allow_pickle=trusted)
-        # Prefer the per-point ppm axis (correct for the ROI); metadata left/right_ppm span the full
-        # spectrum and would mis-place peaks, so only fall back to them if the axis is absent.
-        if "ppm_axis_padded" in data:
-            axis = np.asarray(data["ppm_axis_padded"], dtype=float)
-            cal = {"ppm_left": float(axis[0]), "ppm_right": float(axis[-1])}
-        elif "metadata" in data:
-            md = data["metadata"].item()
-            cal = {"ppm_left": md.get("left_ppm"), "ppm_right": md.get("right_ppm")}
-        for key in ("spectrum_padded", "spec"):
-            if key in data:
-                return np.asarray(data[key]), cal
-        return np.asarray(data[list(data.keys())[0]]), cal
-    return np.asarray(np.load(p)), cal
+    if p.suffix != ".npz":
+        return np.asarray(np.load(p)), {}
+    # allow_pickle is gated on provenance, never on the caller's convenience.
+    data = np.load(p, allow_pickle=trusted)
+    spectrum = _npz_spectrum(data)
+    return spectrum, _npz_calibration(data, spectrum.size, trusted)
 
 
 def _resolve_points_per_hz(points_per_hz) -> float:
@@ -154,10 +265,29 @@ def _resolve_points_per_hz(points_per_hz) -> float:
     """
     if points_per_hz is None or points_per_hz == "":
         return POINTS_PER_HZ
-    pph = float(points_per_hz)
-    if pph <= 0:
-        raise ValueError("digital resolution must be positive (points/Hz)")
+    message = "digital resolution must be a finite, positive number (points/Hz)"
+    try:
+        pph = float(points_per_hz)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(message) from None
+    # `pph <= 0` alone lets NaN through (every comparison with NaN is False) and accepts +Inf.
+    if not math.isfinite(pph) or pph <= 0:
+        raise ValueError(message)
     return pph
+
+
+def _resolve_manual_bounds(left: object, right: object) -> tuple[float | None, float | None]:
+    """The user's manual ppm bounds, validated; ``None`` marks a bound left blank.
+
+    Whatever is typed must be a finite number, and when both are given they must differ (equal
+    bounds put every peak at one shift and divide by a zero-width window). Blank stays legal:
+    a single bound has always meant "report shifts in Hz".
+    """
+    lo = None if left is None else _ppm_number(left, "manual")
+    hi = None if right is None else _ppm_number(right, "manual")
+    if lo is not None and hi is not None:
+        _validate_ppm_endpoints(lo, hi, "manual")
+    return lo, hi
 
 
 def _spec_report(file, points_per_hz) -> str:
@@ -167,6 +297,8 @@ def _spec_report(file, points_per_hz) -> str:
     path = file if isinstance(file, str) else file.name
     try:
         raw, cal = _load(path, trusted=_is_bundled_example(Path(path)))
+    except CalibrationError as exc:
+        return f"⚠ Invalid ppm calibration: {exc}"
     except Exception as exc:  # noqa: BLE001
         return f"⚠ Could not read the file: {exc}"
     try:
@@ -213,6 +345,8 @@ def predict(file, threshold, ppm_mode, manual_left, manual_right, points_per_hz)
     # a tidy "⚠ Could not read" above the button rendered a Python traceback below it.
     try:
         raw, cal = _load(path, trusted=_is_bundled_example(Path(path)))
+    except CalibrationError as exc:  # a corrupt axis is refused here, before any model is touched
+        return None, None, f"Invalid ppm calibration: {exc}"
     except Exception as exc:  # noqa: BLE001 - any unreadable file must surface as a message
         return None, None, f"⚠ Could not read the file: {exc}"
     try:
@@ -227,8 +361,14 @@ def predict(file, threshold, ppm_mode, manual_left, manual_right, points_per_hz)
             return None, None, f"Invalid spectrum: {exc}"
     warn_msg = " ".join(str(w.message) for w in caught)
 
-    if ppm_mode == MANUAL and manual_left is not None and manual_right is not None:
-        ppm_left, ppm_right = float(manual_left), float(manual_right)
+    manual: tuple[float | None, float | None] = (None, None)
+    if ppm_mode == MANUAL:  # the boxes are only read (and only validated) in Manual mode
+        try:
+            manual = _resolve_manual_bounds(manual_left, manual_right)
+        except ValueError as exc:
+            return None, None, f"Invalid input: {exc}"
+    if manual[0] is not None and manual[1] is not None:
+        ppm_left, ppm_right = manual
     elif ppm_mode == AUTO:
         ppm_left, ppm_right = cal.get("ppm_left"), cal.get("ppm_right")
     else:  # NONE, or MANUAL without both bounds -> report shift in Hz
@@ -306,8 +446,10 @@ def predict_ui(file, threshold, ppm_mode, manual_left, manual_right, points_per_
 # --- "Simulate" tab: reuse the scripts/ round-trip against the same model + decode + plot ---------
 
 SIMULATE_INTRO = (
-    "Build a spin system on the model's grid (80 MHz, 15→0 ppm, 6144 pts), distort it within the "
-    "range the model was trained on, then run the detector on it and compare against ground truth "
+    "Build a spin system on the model's grid (80 MHz, 15→0 ppm, 6144 pts), optionally distort it "
+    "(the sliders below stay inside the ranges listed in docs/SCOPE.md, except the baseline tilt, "
+    "which is an absolute amplitude described at its slider), then run the detector on it and "
+    "compare against ground truth "
     "you defined. Start from a known system or edit the matrix directly: shifts on the diagonal, "
     "couplings above it. A second, independent system can be switched on below the first and is "
     "summed with it at matching per-proton integrals. "
@@ -1130,9 +1272,12 @@ def build_ui() -> gr.Blocks:
                         run_btn = gr.Button("Detect multiplets", variant="primary")
                         gr.Examples(
                             [
-                                ["examples/roi_S10_example.npz"],
-                                ["examples/roi_S8_example.npz"],
-                                ["examples/synthetic_example.npz"],
+                                # Absolute, so the page builds (and the examples load) whatever the
+                                # working directory. `_is_bundled_example` treats these as trusted
+                                # exactly as before: an absolute path inside EXAMPLES_DIR.
+                                [str(EXAMPLES_DIR / "roi_S10_example.npz")],
+                                [str(EXAMPLES_DIR / "roi_S8_example.npz")],
+                                [str(EXAMPLES_DIR / "synthetic_example.npz")],
                             ],
                             inputs=spectrum,
                             label="Examples",
@@ -1251,7 +1396,11 @@ def build_ui() -> gr.Blocks:
                                 label="Line width FWHM (second system)",
                                 elem_id="sim-widths-2",
                             )
-                        gr.Markdown("**Distortions**: each bounded to the model's trained range.")
+                        gr.Markdown(
+                            "**Distortions**: noise, phase, broadening and satellites are limited "
+                            "to the ranges listed in `docs/SCOPE.md`. The baseline tilt is not "
+                            "tied to the noise level, see its note."
+                        )
                         with gr.Row():
                             # Default ON: training applied satellites to every spectrum, so leaving
                             # them off makes this tab's output cleaner than anything the model saw.
@@ -1289,7 +1438,18 @@ def build_ui() -> gr.Blocks:
                             ),
                         )
                         sim_baseline = gr.Slider(
-                            0.0, 0.1, value=0.0, step=0.01, label="Baseline tilt (0 = off)"
+                            0.0,
+                            0.1,
+                            value=0.0,
+                            step=0.01,
+                            label="Baseline tilt (absolute amplitude; 0 = off)",
+                            info=(
+                                "Adds +a at one end and −a at the other of the simulated spectrum, "
+                                "in that spectrum's own amplitude units, independent of the noise "
+                                "level. docs/SCOPE.md lists baseline distortion up to 1× the noise "
+                                "σ; this slider is not scaled to it, and its limit has not been "
+                                "checked against the shipped checkpoint's training range."
+                            ),
                         )
                         sim_threshold = gr.Slider(
                             0.0, 1.0, value=0.3, step=0.05, label="Detection threshold"

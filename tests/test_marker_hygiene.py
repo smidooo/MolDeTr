@@ -188,3 +188,137 @@ def test_no_conftest_applies_markers_dynamically():
         f"markers may now be applied dynamically ({offenders}), so the static scan in this module "
         "can under-count. Rework the scan to collect via pytest before trusting it again."
     )
+
+
+# --- the weight-free CI commands must exclude model, e2e, browser and network, for real ---------------
+
+import shlex  # noqa: E402
+
+CI_WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
+WEIGHT_FREE_EXCLUSIONS = frozenset({"model", "e2e", "browser", "network"})
+POSITIVE_LANES = frozenset({"e2e", "browser"})  # lanes that deliberately SELECT one marker
+COVERAGE_FLOOR = 78
+
+
+def _run_commands(workflow: str) -> list[str]:
+    """Executable lines of every ``run:`` value. Comments, ``name:`` and ``echo`` prose are not run."""
+    lines, out, i = workflow.splitlines(), [], 0
+    while i < len(lines):
+        match = re.match(r"^(\s*)(?:- )?run:\s*(.*)$", lines[i])
+        i += 1
+        if not match:
+            continue
+        indent, value = len(match.group(1)), match.group(2).strip()
+        if value[:1] not in {"|", ">"}:
+            out.append(value)
+            continue
+        block = []
+        while i < len(lines) and (
+            not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > indent
+        ):
+            block.append(lines[i].strip())
+            i += 1
+        text = " ".join(block) if value.startswith(">") else "\n".join(block)
+        out.extend(text.replace("\\\n", " ").splitlines())
+    return [line for line in out if line and not line.startswith("#")]
+
+
+def _pytest_invocations(workflow: str) -> list[list[str]]:
+    """Token lists of commands whose FIRST word is pytest. ``echo 'pytest ...'`` is not one."""
+    found = []
+    for command in _run_commands(workflow):
+        try:
+            tokens = shlex.split(command, comments=True)
+        except ValueError:
+            continue
+        if tokens[:1] == ["pytest"] or tokens[:3] == ["python", "-m", "pytest"]:
+            found.append(tokens)
+    return found
+
+
+def _marker_expression(tokens: list[str]) -> str | None:
+    if tokens[:3] == ["python", "-m", "pytest"]:
+        tokens = tokens[2:]  # the launcher's -m names the module, not a marker expression
+    return next((tokens[k + 1] for k, t in enumerate(tokens[:-1]) if t == "-m"), None)
+
+
+def weight_free_violations(workflow: str) -> list[str]:
+    """Every non-positive pytest lane must be a pure conjunction excluding all four markers."""
+    problems, floors = [], []
+    invocations = _pytest_invocations(workflow)
+    if not invocations:
+        return ["no pytest invocation found"]
+    for tokens in invocations:
+        expr = _marker_expression(tokens)
+        floors += [int(t.split("=", 1)[1]) for t in tokens if t.startswith("--cov-fail-under=")]
+        if expr in POSITIVE_LANES:
+            continue
+        label = " ".join(tokens)
+        if expr is None:
+            problems.append(f"no -m selector: {label}")
+            continue
+        terms = [t.strip() for t in expr.split(" and ")]
+        negated = {t[4:] for t in terms if t.startswith("not ")}
+        if len(negated) != len(terms) or not WEIGHT_FREE_EXCLUSIONS <= negated:
+            problems.append(f"does not exclude {sorted(WEIGHT_FREE_EXCLUSIONS - negated)}: {label}")
+    if not floors or min(floors) < COVERAGE_FLOOR:
+        problems.append(f"coverage floor must be >= {COVERAGE_FLOOR}, found {floors}")
+    return problems
+
+
+@pytest.mark.unit
+def test_ci_weight_free_commands_exclude_model_e2e_browser_and_network() -> None:
+    text = CI_WORKFLOW.read_text(encoding="utf-8")
+    assert len(_pytest_invocations(text)) >= 6, "the invocation scan lost sight of the CI lanes"
+    assert weight_free_violations(text) == []
+
+
+@pytest.mark.unit
+def test_the_selector_scan_accepts_a_genuinely_corrected_command() -> None:
+    text = (
+        "    steps:\n      - name: x\n        run: pytest -q -rs -m "
+        '"not model and not e2e and not browser and not network" --cov-fail-under=78\n'
+    )
+    assert weight_free_violations(text) == []
+
+
+DECOYS = {
+    "missing model": 'run: pytest -q -m "not e2e and not browser and not network" --cov-fail-under=78',
+    "comment above": '# pytest -m "not model and not e2e and not browser and not network"\n'
+    '        run: pytest -q -m "not e2e and not browser and not network" --cov-fail-under=78',
+    "trailing comment": 'run: pytest -q -m "not e2e and not browser and not network" '
+    "--cov-fail-under=78  # not model",
+    "echo decoy": "run: |\n          echo 'pytest -m \"not model and not e2e and not browser and not network\"'\n"
+    '          pytest -q -m "not e2e and not browser and not network" --cov-fail-under=78',
+    "or expression": 'run: pytest -q -m "not model or not e2e and not browser and not network" '
+    "--cov-fail-under=78",
+    "no selector": "run: pytest -q --cov-fail-under=78",
+    "low coverage": 'run: pytest -q -m "not model and not e2e and not browser and not network" '
+    "--cov-fail-under=70",
+    "positive model lane": 'run: pytest -q -m "model or unit" --cov-fail-under=78',
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("label", DECOYS)
+def test_a_dummy_or_commented_selector_cannot_satisfy_the_scan(label: str) -> None:
+    text = "    steps:\n      - name: x\n        " + DECOYS[label] + "\n"
+    assert weight_free_violations(text), f"{label}: accepted a command that does not exclude model"
+
+
+@pytest.mark.unit
+def test_a_python_dash_m_pytest_launcher_is_not_mistaken_for_the_marker_selection() -> None:
+    """`python -m pytest -m 'expr'`: the first -m launches the module, the second selects markers."""
+    good = (
+        "    steps:\n      - name: x\n        run: python -m pytest -m "
+        "'not model and not e2e and not browser and not network' --cov-fail-under=78\n"
+    )
+    assert weight_free_violations(good) == []
+    bad = good.replace("not model and ", "")
+    assert weight_free_violations(bad), "a launcher form without `not model` must still fail"
+    inert = good.replace("run: python -m pytest", "run: echo python -m pytest")
+    assert weight_free_violations(inert), "an echo is not an invocation"
+    launcher_only = (
+        "    steps:\n      - name: x\n        run: python -m pytest --cov-fail-under=78\n"
+    )
+    assert any("no -m selector" in p for p in weight_free_violations(launcher_only))

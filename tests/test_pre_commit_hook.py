@@ -74,7 +74,7 @@ def _env_with_this_interpreter_on_path() -> dict[str, str]:
     import os
     import sys
 
-    interpreter_dir = str(Path(sys.executable).resolve().parent)
+    interpreter_dir = str(Path(sys.executable).absolute().parent)
     env = dict(os.environ)
     env["PATH"] = interpreter_dir + os.pathsep + env.get("PATH", "")
     return env
@@ -88,6 +88,19 @@ def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         text=True,
         timeout=60,
         env=_env_with_this_interpreter_on_path(),
+    )
+
+
+@pytest.mark.unit
+def test_hook_environment_keeps_the_active_venv(tmp_path: Path) -> None:
+    """Resolving the Python symlink must not switch hook subprocesses to the base interpreter."""
+    import sys
+
+    result = _run(["python", "-m", "pytest", "--version"], tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "pytest" in result.stdout
+    assert _env_with_this_interpreter_on_path()["PATH"].split(__import__("os").pathsep)[0] == str(
+        Path(sys.executable).absolute().parent
     )
 
 
