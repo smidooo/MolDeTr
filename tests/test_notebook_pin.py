@@ -417,25 +417,124 @@ def test_an_existing_source_directory_is_never_trusted_and_nothing_is_executed(
     assert fake.calls == [] and not marker.exists()
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize("pin", ["PENDING-SOURCE-REVISION-NOT-YET-PINNED", "main", "", REV.upper()])
-def test_an_unpinned_revision_stops_before_any_git_command(tmp_path, monkeypatch, pin) -> None:
-    import subprocess
+def _assigned_pin(cell: str) -> object:
+    """The literal the cell assigns to SOURCE_REVISION, read from its AST, not from its text."""
+    import ast
+
+    values = [
+        ast.literal_eval(node.value)
+        for node in ast.walk(ast.parse(cell))
+        if isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "SOURCE_REVISION" for t in node.targets)
+    ]
+    assert len(values) == 1, (
+        f"expected one SOURCE_REVISION assignment in the AST, found {len(values)}"
+    )
+    return values[0]
+
+
+def _substitute_pin(cell: str, pin: str) -> str:
+    """Make the cell's ``SOURCE_REVISION`` assignment hold ``pin``, whatever value it holds now.
+
+    Exactly ONE assignment must be replaced and the cell must then really carry ``pin``. This test went
+    stale once because it replaced the literal pending marker: after the real commit was pinned that
+    matched nothing and the cell silently kept the real value. A changed anchor now fails here, loudly.
+    The callback keeps backslashes in ``pin`` from being read as replacement escapes.
+    """
+    replacement = f"SOURCE_REVISION = {pin!r}"
+    changed, count = PIN_RE.subn(lambda _match: replacement, cell)
+    assert count == 1, (
+        f"expected exactly one SOURCE_REVISION assignment to replace, replaced {count}"
+    )
+    assert _assigned_pin(changed) == pin, (
+        "the cell to be executed does not carry the substituted value"
+    )
+    return changed
+
+
+def _on_this_python(cell: str) -> str:
     import sys
 
-    called = []
+    assert cell.count("(3, 12, 13)") == 1, "the interpreter tuple anchor changed"
+    return cell.replace("(3, 12, 13)", repr(tuple(sys.version_info[:3])))
+
+
+def _assert_stops_before_git(cell: str, pin: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    called: list = []
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append(a))
-    pin_cell = (
-        _cell(NAMES[0], "SOURCE_REVISION =")
-        .replace("(3, 12, 13)", repr(tuple(sys.version_info[:3])))
-        .replace(
-            'SOURCE_REVISION = "PENDING-SOURCE-REVISION-NOT-YET-PINNED"',
-            f"SOURCE_REVISION = {pin!r}",
-        )
-    )
+    source = _substitute_pin(_on_this_python(cell), pin)
     with pytest.raises(SystemExit, match="not pinned"):
-        exec(compile(pin_cell, "pin", "exec"), {})  # noqa: S102
+        exec(compile(source, "pin", "exec"), {})  # noqa: S102
+    assert called == [], "a git command ran although the revision was not a pinned commit"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("pin", ["PENDING-SOURCE-REVISION-NOT-YET-PINNED", "main", "", REV.upper()])
+def test_an_unpinned_revision_stops_before_any_git_command(name, monkeypatch, pin) -> None:
+    _assert_stops_before_git(_cell(name, "SOURCE_REVISION ="), pin, monkeypatch)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", NAMES)
+def test_the_committed_pin_cell_passes_the_revision_check_without_running_git(
+    name, monkeypatch
+) -> None:
+    """Positive baseline: the shipped value is a full SHA, so the cell completes and runs no command."""
+    import subprocess
+
+    called: list = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: called.append(a))
+    namespace: dict = {}
+    exec(compile(_on_this_python(_cell(name, "SOURCE_REVISION =")), "pin", "exec"), namespace)  # noqa: S102
+    assert re.fullmatch(r"[0-9a-f]{40}", namespace["SOURCE_REVISION"])
     assert called == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "x = 1\n",  # the anchor vanished entirely
+        "SOURCE_REVISION = 'single-quoted'\n",  # a spelling the pattern does not match
+        'SOURCE_REVISION = "a"\nSOURCE_REVISION = "b"\n',  # ambiguous: two assignments
+        '# SOURCE_REVISION = "in a comment only"\n',
+    ],
+)
+def test_a_changed_anchor_fails_the_substitution_instead_of_going_stale(cell: str) -> None:
+    with pytest.raises(AssertionError, match="exactly one"):
+        _substitute_pin(cell, "main")
+
+
+@pytest.mark.unit
+def test_a_substitution_that_replaced_nothing_is_caught_by_the_ast_check(monkeypatch) -> None:
+    """The old failure mode: the count says one, but the executed cell still holds the real value."""
+    cell = _cell(NAMES[0], "SOURCE_REVISION =")
+    monkeypatch.setitem(globals(), "PIN_RE", types.SimpleNamespace(subn=lambda _f, c: (c, 1)))
+    with pytest.raises(AssertionError, match="does not carry"):
+        _substitute_pin(cell, "main")
+
+
+@pytest.mark.unit
+def test_backslashes_in_a_pin_value_are_not_read_as_replacement_escapes() -> None:
+    changed = _substitute_pin(_cell(NAMES[0], "SOURCE_REVISION ="), "a\\1\\g<0>")
+    assert _assigned_pin(changed) == "a\\1\\g<0>"
+
+
+@pytest.mark.unit
+def test_removing_the_revision_guard_makes_the_stop_check_fail(monkeypatch) -> None:
+    """Negative control: a pin cell without its guard would let `main` through, and this must notice."""
+    cell = _cell(NAMES[0], "SOURCE_REVISION =")
+    guard = re.compile(
+        r'if not re\.fullmatch\(r"\[0-9a-f\]\{40\}", SOURCE_REVISION\):\n(?:    .*\n)+'
+    )
+    weakened, removed = guard.subn("", cell)
+    assert removed == 1, "the guard anchor changed; update this control"
+    _assert_stops_before_git(cell, "main", monkeypatch)  # the real cell stops: valid baseline
+    with pytest.raises(pytest.fail.Exception):
+        _assert_stops_before_git(weakened, "main", monkeypatch)
 
 
 # --- the quickstart preview uses Pillow, a declared dependency, not IPython ----------------------------
@@ -520,3 +619,117 @@ def test_the_preview_cell_fails_loudly_when_the_figure_is_missing(tmp_path: Path
     }
     with pytest.raises(FileNotFoundError):
         _run_cell(_predict_cell(), ns)
+
+
+COLAB_DEFAULT_SOURCE_DIR = Path("/content/MolDeTr")
+
+
+def _sequence(
+    pin_cell: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    set_dir_after_pin: bool = True,
+) -> tuple[list, list]:
+    """Run the pin cell and then the bootstrap cell like a notebook; return (git calls, host reads).
+
+    The real pin cell assigns ``SOURCE_DIR = "/content/MolDeTr"``, so executing it overwrites any
+    temporary path put in the namespace beforehand. The temporary path is therefore set AFTER the pin
+    cell and BEFORE the bootstrap cell. The real Colab directory is only ever PRETENDED to exist (a
+    patched ``Path.exists`` for that one path, which records that it was consulted); nothing under
+    ``/content`` is created, read or listed.
+    """
+    import subprocess
+
+    calls: list = []
+    host_reads: list = []
+    original_exists = Path.exists
+
+    def exists(path: Path) -> bool:
+        if path == COLAB_DEFAULT_SOURCE_DIR:
+            host_reads.append(str(path))
+            return True  # synthetic host condition
+        return original_exists(path)
+
+    monkeypatch.setattr(Path, "exists", exists)
+
+    def fake_run(cmd, **_kw):
+        calls.append(list(cmd))
+        raise subprocess.CalledProcessError(128, cmd)  # stop at the first git command
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    target = str(tmp_path / "never-created")
+    namespace: dict = {} if set_dir_after_pin else {"SOURCE_DIR": target}
+    source = _substitute_pin(_on_this_python(pin_cell), "main")
+    try:
+        exec(compile(source, "pin", "exec"), namespace)  # noqa: S102
+        if set_dir_after_pin:
+            namespace["SOURCE_DIR"] = target  # after the pin cell has assigned its own default
+        exec(compile(_cell(NAMES[0], '"clone"'), "bootstrap", "exec"), namespace)  # noqa: S102
+    except (SystemExit, subprocess.CalledProcessError):
+        pass
+    assert not (tmp_path / "never-created").exists(), "the fake git must not have cloned anything"
+    return calls, host_reads
+
+
+def _assert_isolated(calls: list, host_reads: list, tmp_path: Path) -> None:
+    assert host_reads == [], f"the sequence consulted the real Colab location: {host_reads}"
+    assert not any("/content" in part for call in calls for part in call), calls
+
+
+def _guardless(cell: str) -> str:
+    guard = re.compile(
+        r'if not re\.fullmatch\(r"\[0-9a-f\]\{40\}", SOURCE_REVISION\):\n(?:    .*\n)+'
+    )
+    weakened, removed = guard.subn("", cell)
+    assert removed == 1, "the guard anchor changed; update this control"
+    return weakened
+
+
+@pytest.mark.unit
+def test_without_its_guard_the_pin_cell_would_hand_an_unpinned_revision_to_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gives ``called == []`` teeth: the pin cell alone never calls git, so the guarantee is the sequence.
+
+    With the guard intact the pin cell exits and git is never reached; with the guard removed the
+    bootstrap cell DOES start issuing git commands for the unpinned value, which is the harm the guard
+    exists to prevent. Both runs use only a temporary directory, even if ``/content/MolDeTr`` exists.
+    """
+    cell = _cell(NAMES[0], "SOURCE_REVISION =")
+    guarded, reads = _sequence(cell, tmp_path, monkeypatch)
+    assert guarded == [], "with the guard, git is never reached"
+    _assert_isolated(guarded, reads, tmp_path)
+    unguarded, reads = _sequence(_guardless(cell), tmp_path, monkeypatch)
+    assert unguarded and unguarded[0][:2] == ["git", "clone"], "without it, git clone would run"
+    assert unguarded[0][-1] == str(tmp_path / "never-created"), "git must see the temporary target"
+    _assert_isolated(unguarded, reads, tmp_path)
+
+
+@pytest.mark.unit
+def test_the_sequence_never_touches_the_real_colab_directory_even_if_it_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression for the R11 defect: the pretended-existing default must never influence the result."""
+    cell = _cell(NAMES[0], "SOURCE_REVISION =")
+    for pin_cell in (cell, _guardless(cell)):
+        calls, reads = _sequence(pin_cell, tmp_path, monkeypatch)
+        _assert_isolated(calls, reads, tmp_path)
+
+
+@pytest.mark.unit
+def test_setting_the_directory_before_the_pin_cell_is_detected_as_non_isolated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Negative control: the original ordering (temp path first, pin cell second) must FAIL isolation."""
+    calls, reads = _sequence(
+        _guardless(_cell(NAMES[0], "SOURCE_REVISION =")),
+        tmp_path,
+        monkeypatch,
+        set_dir_after_pin=False,
+    )
+    assert reads == [str(COLAB_DEFAULT_SOURCE_DIR)] and calls == [], (
+        "the failure mode this guards against"
+    )
+    with pytest.raises(AssertionError, match="real Colab location"):
+        _assert_isolated(calls, reads, tmp_path)
