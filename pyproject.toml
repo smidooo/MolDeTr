@@ -82,11 +82,10 @@ app = [
     # Note what CI does and does not do: it never installs 6.20.0, so it re-proves the fix is
     # PRESENT at the pinned floor, not that 6.20 fails -- that half is the out-of-band measurement
     # above.
-    # Ceiling <6.29 (2026-10-07): gradio 6.29.1 breaks the WebKit zoom-reset journey
-    # (`test_spectrum_plot_zooms_and_resets[webkit]`), 3/3 runs, while unchanged main passes 33/33
-    # on 6.28.0. WebKit is Safari, so this may be a real user-facing regression. Lift the cap once
-    # the cause is understood; deploy/requirements-demo.txt must carry the identical specifier.
-    "gradio>=6.21,<6.29",
+    # Ceiling <7 (updated 2026-11-30): gradio 6.32.0 requires Pillow<14 (allowing Pillow 13.0.0,
+    # which fixes GHSA-8g5g-8vmr-9782), passes G4 (py3.11/py3.12), e2e (5/5), G7 (4/4), and
+    # test_spectrum_plot_zooms_and_resets[firefox]; deploy/requirements-demo.txt must match.
+    "gradio>=6.21,<7",
     "plotly>=5",  # interactive spectrum in the Gradio GUI (plotting.spectrum_figure)
 ]
 dev = [
