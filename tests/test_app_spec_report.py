@@ -114,3 +114,26 @@ def test_unused_object_metadata_is_ignored_by_the_panel(app_module, tmp_npz, val
     r = app_module._spec_report(tmp_npz(spec=valid_spectrum, metadata=meta), 5.12)
     assert "Length: **6144** points ✓" in r
     assert "ppm axis in file: no; use Manual or None" in r
+
+
+@pytest.mark.unit
+def test_increasing_ppm_axis_warns(app_module, tmp_npz, valid_spectrum):
+    """An increasing-ppm axis is valid for Auto mapping, but warns about training orientation."""
+    axis = np.linspace(0.0, 10.0, 6144)
+    path = tmp_npz(spectrum_padded=valid_spectrum, ppm_axis_padded=axis)
+    r = app_module._spec_report(path, 5.12)
+    assert "ppm axis in file: yes ⚠" in r
+    assert "increasing ppm" in r
+    assert "decreasing ppm" in r
+
+
+@pytest.mark.unit
+def test_edge_peak_warns_about_margin(app_module, tmp_npz):
+    """Peaks within 300 points of either window edge (like EtOAc at idx 142/6000) get flagged."""
+    spec = np.zeros(6144, dtype=np.float32)
+    spec[142] = 0.5
+    spec[3000] = 1.0
+    path = tmp_npz(spectrum_padded=spec, ppm_axis_padded=np.linspace(4.0, 1.0, 6144))
+    r = app_module._spec_report(path, 5.12)
+    assert "Edge margin: ⚠" in r
+    assert "300 points" in r

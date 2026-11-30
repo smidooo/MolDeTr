@@ -315,8 +315,22 @@ def _spec_report(file, points_per_hz) -> str:
         else "⚠ not 1200 Hz, so predictions may be unreliable"
     )
     dtype = "complex; the real (absorption) part is used" if np.iscomplexobj(arr) else "real ✓"
-    finite = "✓" if np.all(np.isfinite(np.real(arr))) else "✗ contains NaN/Inf"
-    axis = "yes ✓ (Auto works)" if cal.get("ppm_left") is not None else "no; use Manual or None"
+    real_arr = np.real(arr)
+    is_finite = bool(np.all(np.isfinite(real_arr)))
+    finite = "✓" if is_finite else "✗ contains NaN/Inf"
+    ppm_left, ppm_right = cal.get("ppm_left"), cal.get("ppm_right")
+    if ppm_left is None or ppm_right is None:
+        axis = "no; use Manual or None"
+    elif ppm_left < ppm_right:
+        axis = "yes ⚠ (increasing ppm; model was trained on decreasing ppm)"
+    else:
+        axis = "yes ✓ (Auto works)"
+    edge_line = ""
+    if n == INPUT_LENGTH and is_finite:
+        centered = np.abs(real_arr - float(np.median(real_arr)))
+        peak = float(np.max(centered))
+        if peak > 0 and max(float(np.max(centered[:300])), float(np.max(centered[-300:]))) > 0.10 * peak:
+            edge_line = "\n- Edge margin: ⚠ signal within 300 points of window edge; consider splitting/zero-padding"
     return (
         "**Input check**\n"
         f"- Length: **{n}** points {ok_len}\n"
@@ -324,6 +338,7 @@ def _spec_report(file, points_per_hz) -> str:
         f"- Data type: {dtype}\n"
         f"- Finite values: {finite}\n"
         f"- ppm axis in file: {axis}"
+        f"{edge_line}"
     )
 
 
