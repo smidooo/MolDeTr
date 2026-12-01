@@ -1482,11 +1482,18 @@ def build_ui() -> gr.Blocks:
                         gr.Markdown(OUTPUT_CAPTION, elem_classes="md-footnote")
             with gr.Tab("Sim2Real & Scope"):
                 gr.Markdown(sim2real.ENCODING_EXPLAINER_MD)
+                with gr.Accordion(
+                    "Glossary: Datasets, Model Parameters, Metrics & NMR Terms (Start Here if Unfamiliar)",
+                    open=True,
+                ):
+                    gr.Markdown(sim2real.GLOSSARY_MD, elem_id="sim2real-glossary")
+                gr.Markdown(sim2real.SENSITIVITY_GUIDE_MD)
                 sim2real_sensitivity_plot = gr.Plot(
                     value=sim2real.sensitivity_figure(),
                     label="Proton-count accuracy across 37 Sim2Real perturbations",
                     elem_id="sim2real-sensitivity-plot",
                 )
+                gr.Markdown(sim2real.FACTOR_SECTION_INTRO_MD)
                 with gr.Row(equal_height=False):
                     with gr.Column(scale=1):
                         sim2real_factor = gr.Dropdown(
@@ -1511,6 +1518,7 @@ def build_ui() -> gr.Blocks:
                     label="Filter full 37-condition ablation table by factor family",
                     elem_id="sim2real-family",
                 )
+                gr.Markdown(sim2real.TABLE_GUIDE_MD)
                 sim2real_table = gr.Dataframe(
                     value=sim2real.filter_ablation_table("All"),
                     headers=[

@@ -70,3 +70,30 @@ def test_build_ui_includes_sim2real_tab() -> None:
         if block.__class__.__name__ == "Tab"
     ]
     assert "Sim2Real & Scope" in tab_labels
+    elem_ids = {getattr(block, "elem_id", None) for block in demo.blocks.values()}
+    assert "sim2real-glossary" in elem_ids
+
+
+def test_self_contained_glossary_and_guides_define_key_terms() -> None:
+    for required in (
+        "Zenodo",
+        "Raghisa",
+        "H-Acc",
+        "False Positives",
+        "thresh",
+        "nms_dist",
+        "noise_frac",
+        "B0",
+        "ph0",
+        "ph1",
+        "GRPDLY",
+        "Out-of-Distribution",
+    ):
+        assert required in sim2real.GLOSSARY_MD, f"Missing glossary term: {required}"
+    assert "How to read this chart" in sim2real.SENSITIVITY_GUIDE_MD
+    assert "Zenodo S8" in sim2real.FACTOR_SECTION_INTRO_MD
+    assert "How to read this table" in sim2real.TABLE_GUIDE_MD
+    for row in ABLATION_ROWS:
+        desc = row["what_it_tests"]
+        assert desc.endswith("."), f"Expected full sentence for {row['condition']}: {desc!r}"
+        assert len(desc) >= 40, f"Description too terse for {row['condition']}: {desc!r}"

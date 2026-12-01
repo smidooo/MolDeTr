@@ -24,7 +24,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.953,
     "label": "Unperturbed baseline (thresh 0.30, NMS 20 pts)",
     "family_label": "Baseline",
-    "what_it_tests": "Default model behavior on unperturbed ROIs"
+    "what_it_tests": "Tests the unmodified default inference pipeline (confidence threshold 0.30, NMS merge radius 20 points = 3.91 Hz, 0.5% injected noise) as the reference benchmark."
   },
   {
     "factor": "1_axis_flip",
@@ -43,7 +43,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.883,
     "label": "Axis flip (increasing <-> decreasing ppm)",
     "family_label": "Axis orientation",
-    "what_it_tests": "Reversing 1D array order (chirality & CNN direction)"
+    "what_it_tests": "Reverses the 1D spectrum array left-to-right (swapping standard decreasing-ppm order for increasing-ppm order) to measure orientation sensitivity."
   },
   {
     "factor": "2_edge_pad",
@@ -62,7 +62,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 3.088,
     "label": "Shift 500 pts left (near left edge)",
     "family_label": "Window edges & splitting",
-    "what_it_tests": "Peaks pushed within 300-pt left CNN margin"
+    "what_it_tests": "Shifts the spectrum 500 points (97.7 Hz) toward the left boundary so peaks enter the 300-point zero-padded CNN edge margin."
   },
   {
     "factor": "2_edge_pad",
@@ -81,7 +81,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 0.679,
     "label": "Shift 500 pts right (near right edge)",
     "family_label": "Window edges & splitting",
-    "what_it_tests": "Peaks pushed within 300-pt right CNN margin"
+    "what_it_tests": "Shifts the spectrum 500 points (97.7 Hz) toward the right boundary to test asymmetry at the high-index edge of the 6,144-point window."
   },
   {
     "factor": "2_edge_pad",
@@ -100,7 +100,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.192,
     "label": "Zero out 256 pts at both edges",
     "family_label": "Window edges & splitting",
-    "what_it_tests": "Hard signal truncation inside 256-pt border"
+    "what_it_tests": "Sets the first 256 points and last 256 points (50.0 Hz on each side) to zero to simulate hard signal truncation near ROI borders."
   },
   {
     "factor": "2_edge_pad",
@@ -119,7 +119,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.148,
     "label": "Naive 2x3072 window split (no zero-pad)",
     "family_label": "Window edges & splitting",
-    "what_it_tests": "Halving ROI length without restoring 1200 Hz scale"
+    "what_it_tests": "Splits the 6,144-point window into two 3,072-point halves without zero-padding back to 1,200 Hz, breaking the required 5.12 pts/Hz scale."
   },
   {
     "factor": "3_broadening",
@@ -138,7 +138,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.06,
     "label": "Gaussian broadening (+0.5 Hz)",
     "family_label": "Line broadening (LB/GB)",
-    "what_it_tests": "Mild Voigt Gaussian apodization"
+    "what_it_tests": "Convolves the spectrum with a 0.5 Hz Gaussian kernel to simulate mild Voigt (combined Lorentzian + Gaussian) line broadening from apodization or slight shimming loss."
   },
   {
     "factor": "3_broadening",
@@ -157,7 +157,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.994,
     "label": "Gaussian broadening (+1.5 Hz)",
     "family_label": "Line broadening (LB/GB)",
-    "what_it_tests": "Moderate Gaussian broadening merging fine J"
+    "what_it_tests": "Convolves the spectrum with a 1.5 Hz Gaussian kernel to test how moderate broadening merges closely spaced J-coupling splittings."
   },
   {
     "factor": "3_broadening",
@@ -176,7 +176,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.401,
     "label": "Gaussian broadening (+3.0 Hz)",
     "family_label": "Line broadening (LB/GB)",
-    "what_it_tests": "Heavy Gaussian broadening beyond typical shim"
+    "what_it_tests": "Convolves the spectrum with a 3.0 Hz Gaussian kernel to simulate heavy broadening beyond typical high-field shimming quality."
   },
   {
     "factor": "3_broadening",
@@ -195,7 +195,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.448,
     "label": "Lorentzian broadening (+1.0 Hz)",
     "family_label": "Line broadening (LB/GB)",
-    "what_it_tests": "Extra exponential FID apodization (LB=1 Hz)"
+    "what_it_tests": "Applies an extra 1.0 Hz Lorentzian broadening (equivalent to exponential FID apodization with LB = 1.0 Hz) on top of experimental linewidths."
   },
   {
     "factor": "3_broadening",
@@ -214,7 +214,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 0.889,
     "label": "Lorentzian broadening (+3.0 Hz)",
     "family_label": "Line broadening (LB/GB)",
-    "what_it_tests": "Heavy exponential apodization (LB=3 Hz)"
+    "what_it_tests": "Applies an extra 3.0 Hz Lorentzian broadening (LB = 3.0 Hz) to test heavy exponential apodization that blurs multiplet fine structure."
   },
   {
     "factor": "4_phase",
@@ -233,7 +233,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.916,
     "label": "Zero-order phase error (ph0 = 10 deg)",
     "family_label": "Phase error (ph0/ph1)",
-    "what_it_tests": "Slight dispersive phase just past +-8 deg training"
+    "what_it_tests": "Applies a 10-degree constant (zero-order) phase rotation across the spectrum, just outside the model's +-8 degree training range."
   },
   {
     "factor": "4_phase",
@@ -252,7 +252,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 5.252,
     "label": "Zero-order phase error (ph0 = 25 deg)",
     "family_label": "Phase error (ph0/ph1)",
-    "what_it_tests": "Moderate dispersive lobes & negative dips"
+    "what_it_tests": "Applies a 25-degree zero-order phase error, introducing visible antisymmetric dispersive wings and negative baseline dips next to peaks."
   },
   {
     "factor": "4_phase",
@@ -271,7 +271,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 10.623,
     "label": "Zero-order phase error (ph0 = 45 deg)",
     "family_label": "Phase error (ph0/ph1)",
-    "what_it_tests": "Severe 45-deg phase mix (catastrophic FPs)"
+    "what_it_tests": "Applies a severe 45-degree zero-order phase error (equal absorptive and dispersive mix), testing catastrophic false-positive collapse."
   },
   {
     "factor": "4_phase",
@@ -290,7 +290,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.296,
     "label": "First-order phase tilt (ph1 = 15 deg)",
     "family_label": "Phase error (ph0/ph1)",
-    "what_it_tests": "Linear phase roll across the 1200 Hz window"
+    "what_it_tests": "Applies a 15-degree linear (first-order) phase twist across the full 1,200 Hz window to test sensitivity to frequency-dependent phase drift."
   },
   {
     "factor": "4_phase",
@@ -309,7 +309,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.167,
     "label": "First-order phase tilt (ph1 = 30 deg)",
     "family_label": "Phase error (ph0/ph1)",
-    "what_it_tests": "Strong linear phase roll across the window"
+    "what_it_tests": "Applies a strong 30-degree linear (first-order) phase twist across the 1,200 Hz window to test robustness to severe linear phase error."
   },
   {
     "factor": "5_baseline",
@@ -328,7 +328,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.85,
     "label": "Constant DC baseline offset (+0.2)",
     "family_label": "Baseline distortion",
-    "what_it_tests": "Uniform vertical shift before min-max scaling"
+    "what_it_tests": "Adds a uniform constant (DC) vertical baseline offset (+0.2 times peak height) to the entire spectrum before min-max normalization."
   },
   {
     "factor": "5_baseline",
@@ -347,7 +347,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 6.268,
     "label": "Linear baseline tilt (0.1x max)",
     "family_label": "Baseline distortion",
-    "what_it_tests": "Sloped baseline raising floor on one side"
+    "what_it_tests": "Adds a linear baseline slope of 0.1 times max peak height across the window, elevating the baseline floor on one side."
   },
   {
     "factor": "5_baseline",
@@ -366,7 +366,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 5.812,
     "label": "Linear baseline tilt (0.3x max)",
     "family_label": "Baseline distortion",
-    "what_it_tests": "Steep linear baseline tilt across ROI"
+    "what_it_tests": "Adds a steep linear baseline slope of 0.3 times max peak height across the window to test severe baseline tilting."
   },
   {
     "factor": "5_baseline",
@@ -385,7 +385,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 10.456,
     "label": "Sinusoidal baseline roll (0.15x max)",
     "family_label": "Baseline distortion",
-    "what_it_tests": "Curved ringdown/GRPDLY wave across baseline"
+    "what_it_tests": "Adds a sinusoidal baseline wave (amplitude 0.15 times max peak height) simulating Bruker digital-filter dead-time (GRPDLY) ringdown."
   },
   {
     "factor": "6_noise",
@@ -404,7 +404,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.131,
     "label": "Zero injected noise (noise_frac = 0)",
     "family_label": "Noise floor",
-    "what_it_tests": "Ultra-clean noiseless input (OOD vs SNR 1e2-1e5)"
+    "what_it_tests": "Disables the default 0.5% Gaussian inference noise (noise_frac = 0.0) to test ultra-clean noiseless inputs outside the training SNR range."
   },
   {
     "factor": "6_noise",
@@ -423,7 +423,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 12.801,
     "label": "High Gaussian noise (sigma = 0.020)",
     "family_label": "Noise floor",
-    "what_it_tests": "2% baseline noise crossing 0.30 confidence"
+    "what_it_tests": "Adds Gaussian baseline noise with standard deviation sigma = 0.020 (2% of peak height), where noise spikes begin crossing the 0.30 cutoff."
   },
   {
     "factor": "6_noise",
@@ -442,7 +442,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 7.946,
     "label": "Very high noise (sigma = 0.050)",
     "family_label": "Noise floor",
-    "what_it_tests": "5% noise floor masking weak outer multiplet lines"
+    "what_it_tests": "Adds Gaussian baseline noise with sigma = 0.050 (5% of peak height), burying weak outer multiplet lines in baseline noise."
   },
   {
     "factor": "6_noise",
@@ -461,7 +461,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 6.338,
     "label": "Extreme noise (sigma = 0.100)",
     "family_label": "Noise floor",
-    "what_it_tests": "10% noise floor (low-SNR benchtop regime)"
+    "what_it_tests": "Adds extreme Gaussian noise with sigma = 0.100 (10% of peak height), representing a very low-SNR acquisition regime."
   },
   {
     "factor": "7_dynamic_range",
@@ -480,7 +480,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.67,
     "label": "Dominant 3x solvent/OH peak",
     "family_label": "Dynamic range & solvent",
-    "what_it_tests": "3x tall singlet compressing analyte dynamic range"
+    "what_it_tests": "Injects a single peak 3 times taller than the analyte before min-max scaling, simulating a moderate residual solvent or OH singlet."
   },
   {
     "factor": "7_dynamic_range",
@@ -499,7 +499,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.876,
     "label": "Dominant 10x solvent/OH peak",
     "family_label": "Dynamic range & solvent",
-    "what_it_tests": "10x tall singlet crushing analyte into 0.005 noise"
+    "what_it_tests": "Injects a single peak 10 times taller than the analyte before min-max scaling, crushing analyte signals down to 0.10 near the 0.005 noise floor."
   },
   {
     "factor": "7_dynamic_range",
@@ -518,7 +518,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.715,
     "label": "Top-clipping at 50% peak height",
     "family_label": "Dynamic range & solvent",
-    "what_it_tests": "Detector saturation / truncated tall peaks"
+    "what_it_tests": "Hard-clips all peak intensities at 50% of the maximum height to simulate analog-to-digital converter (ADC) receiver saturation or truncated tall singlets."
   },
   {
     "factor": "7_dynamic_range",
@@ -537,7 +537,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 7.342,
     "label": "Square-root amplitude compression",
     "family_label": "Dynamic range & solvent",
-    "what_it_tests": "Non-linear intensity scaling boosting noise floor"
+    "what_it_tests": "Applies a non-linear square-root transform to peak amplitudes, which compresses tall peaks while amplifying baseline noise."
   },
   {
     "factor": "8_resampling",
@@ -556,7 +556,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.877,
     "label": "2x downsample + linear interp",
     "family_label": "Resampling & grid scale",
-    "what_it_tests": "Coarser digitization interpolated back to 6144 pts"
+    "what_it_tests": "Downsamples the spectrum by 2x and linearly interpolates back to 6,144 points to simulate coarser experimental digitization."
   },
   {
     "factor": "8_resampling",
@@ -575,7 +575,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.479,
     "label": "4x downsample + linear interp",
     "family_label": "Resampling & grid scale",
-    "what_it_tests": "Severe under-sampling distorting J spacing"
+    "what_it_tests": "Downsamples the spectrum by 4x and linearly interpolates back to 6,144 points, distorting narrow peak shapes and J-splittings."
   },
   {
     "factor": "8_resampling",
@@ -594,7 +594,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.086,
     "label": "Hz grid scaled 0.8x (compressed)",
     "family_label": "Resampling & grid scale",
-    "what_it_tests": "Wrong sweep-width / B0 scaling (-20% pts/Hz)"
+    "what_it_tests": "Compresses the frequency axis by 0.8x (-20% points per Hz) to simulate an incorrect sweep-width or spectrometer MHz calibration."
   },
   {
     "factor": "8_resampling",
@@ -613,7 +613,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.531,
     "label": "Hz grid scaled 1.2x (stretched)",
     "family_label": "Resampling & grid scale",
-    "what_it_tests": "Wrong sweep-width / B0 scaling (+20% pts/Hz)"
+    "what_it_tests": "Stretches the frequency axis by 1.2x (+20% points per Hz) to simulate an incorrect sweep-width or spectrometer MHz calibration."
   },
   {
     "factor": "9_postprocess",
@@ -632,7 +632,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.953,
     "label": "Low confidence cutoff (0.15, NMS 20)",
     "family_label": "Postprocessing (thresh/NMS)",
-    "what_it_tests": "Permissive detection threshold increasing FPs"
+    "what_it_tests": "Lowers the detection confidence cutoff from 0.30 to 0.15 (keeping NMS = 20 points), increasing recall at the cost of extra false positives."
   },
   {
     "factor": "9_postprocess",
@@ -651,7 +651,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 0.87,
     "label": "Strict confidence cutoff (0.50, NMS 20)",
     "family_label": "Postprocessing (thresh/NMS)",
-    "what_it_tests": "High threshold dropping experimental recall"
+    "what_it_tests": "Raises the detection confidence cutoff from 0.30 to 0.50 (keeping NMS = 20 points), reducing false positives but dropping experimental recall."
   },
   {
     "factor": "9_postprocess",
@@ -670,7 +670,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 0.787,
     "label": "Very strict cutoff (0.70, NMS 20)",
     "family_label": "Postprocessing (thresh/NMS)",
-    "what_it_tests": "Aggressive threshold missing real multiplets"
+    "what_it_tests": "Raises the detection confidence cutoff to 0.70 (keeping NMS = 20 points), aggressively discarding weaker true multiplets."
   },
   {
     "factor": "9_postprocess",
@@ -689,7 +689,7 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 2.079,
     "label": "Tighter NMS radius (10 pts, thresh 0.30)",
     "family_label": "Postprocessing (thresh/NMS)",
-    "what_it_tests": "Halving merge radius to 1.95 Hz (44/44 Zenodo!)"
+    "what_it_tests": "Halves the non-maximum suppression merge radius from 20 to 10 points (1.95 Hz), allowing closely spaced multiplets to be resolved separately."
   },
   {
     "factor": "9_postprocess",
@@ -708,6 +708,6 @@ ABLATION_ROWS = [
     "r_j_mae_hz": 1.702,
     "label": "Wider NMS radius (40 pts, thresh 0.30)",
     "family_label": "Postprocessing (thresh/NMS)",
-    "what_it_tests": "Doubling merge radius to 7.8 Hz (over-merging)"
+    "what_it_tests": "Doubles the non-maximum suppression merge radius from 20 to 40 points (7.81 Hz), causing neighboring multiplets to be over-merged."
   }
 ]

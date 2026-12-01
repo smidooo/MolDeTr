@@ -35,16 +35,64 @@ FONT = "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif"
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ZENODO_S8_PATH = _REPO_ROOT / "examples" / "roi_S8_example.npz"
 
-ENCODING_EXPLAINER_MD = f"""### How MolDeTr Sees a Spectrum (No Explicit ppm or Chemistry Encoding)
+ENCODING_EXPLAINER_MD = f"""### Why This Tab Exists & How MolDeTr Reads a 1H NMR Spectrum
 
-1. **Intensity-Only Input `(1, 1, 6144)`:** Only the 1D amplitude array (min-max scaled to `[0, 1]` at `5.12 pts/Hz` over a `1200 Hz` window) enters the CNN + Deformable-DETR network. Neither the `ppm` axis nor the spectrometer frequency (`MHz`) is passed to the model.
-2. **Index-Only Positional Encoding:** `LearnedPositionalEncoding` is a lookup table indexed strictly by array position `0..6143` across 4 FPN levels (`[6144, 1536, 384, 96]`).
-3. **Post-Hoc Calibration Only:** `ppm_left` and `ppm_right` are applied **after** inference in `decode_predictions` (`δ = ppm_left + (pt / 6143) * (ppm_right - ppm_left)`).
-4. **Why Orientation Still Matters:** `flip_spectrum` in `dataloader.py:64` is dead code, so the model was trained **only on decreasing-ppm (high -> low δ)** spectra. Reversing the axis flips second-order spin-Hamiltonian roofing (`simulate.py`), dispersive Hilbert phase tails (`distort.py`), and asymmetric CNN filters.
-5. **Cross-Project Sim2Real QA (`CONTEXT.md`):** Experimental inputs require **`signed-spectrum QA`** (checking negative dispersive lobes and baseline drift *before* min-max scaling) and **`conservative integral-preserving rebinning`** onto `5.12 pts/Hz` (aligned with `spec2mol-dataset-pipeline`).
+MolDeTr was trained purely on simulated 1D 1H NMR spectra, so real experimental spectra can fail whenever their formatting or physical artifacts differ from the training pipeline. To diagnose that simulation-to-real-world ("Sim2Real") gap systematically, we took the cached MolDeTr checkpoint and ran a **37-condition stress test** across two experimental datasets: **{ABLATION_META['n_zenodo_rois']} public Zenodo benchmark Regions of Interest (ROIs)** containing 44 ground-truth multiplets (clean high-field experimental spectra published with the paper), and **{ABLATION_META['n_raghisa_arrays']} experimental collaborator ROIs from Raghisa** containing 12 multiplets (400 MHz spectra of ethanol, ethyl acetate, 2-bromoethanol, 2-iodopropane, and 2-butanone that initially produced poor predictions).
 
-*Stress-test dataset: {ABLATION_META['n_zenodo_rois']} public Zenodo ROIs (44 ground-truth multiplets, decreasing ppm) and {ABLATION_META['n_raghisa_arrays']} Raghisa experimental ROIs (12 multiplets, increasing ppm) evaluated across 37 controlled physical and postprocessing perturbations.*
+Understanding why specific experimental artifacts break MolDeTr starts with how the neural network actually sees a spectrum:
+
+1. **Intensity-Only 1D Input (`6,144` points at `5.12 pts/Hz` = `1,200 Hz`):** The network receives only a 1D array of `6,144` peak intensities normalized to `[0, 1]` over a fixed `1,200 Hz` frequency window (`0.1953 Hz` per point, which equals `3.0 ppm` at `400 MHz` or `2.4 ppm` at `500 MHz`). Neither the chemical-shift axis (`ppm`) nor the spectrometer frequency (`MHz`) is ever given to the model.
+2. **Index-Only Positional Encoding:** The backbone is a 1D Feature Pyramid Network convolutional neural network (FPN CNN) followed by a Deformable-DETR transformer with `80` object queries (`8` parallel query groups of `10` queries). Its `LearnedPositionalEncoding` knows only the integer array index `0..6143`, not chemical shift.
+3. **Post-Hoc Chemical-Shift Calibration:** The left and right chemical-shift bounds (`ppm_left` and `ppm_right`) are applied *only after* the neural network finishes predicting, inside `decode_predictions()`, using linear interpolation from the predicted point index.
+4. **Why Left-to-Right Axis Direction Still Matters:** A random axis-flip augmentation (`flip_spectrum` in `dataloader.py:64`) was never called during training, so the model only ever saw spectra in standard NMR **decreasing-ppm order** (high `δ` on the left, low `δ` on the right). Feeding an increasing-ppm array reverses second-order spin-coupling roofing asymmetry, dispersive phase tails, and asymmetric convolutional filters.
+5. **Required Experimental Quality Checks (from the repository domain specification, `CONTEXT.md`):** Before running MolDeTr on real spectra, inputs should pass **signed-spectrum QA** (inspecting the raw signed spectrum *before* `[0, 1]` min-max scaling to catch negative dispersive phase dips and curved baselines) and be resampled onto `5.12 pts/Hz` using **conservative integral-preserving rebinning** (integrating area per bin rather than point-wise linear interpolation).
 """
+
+GLOSSARY_MD = """#### Datasets Compared in This Tab
+- **Zenodo Benchmark (13 ROIs, 44 multiplets):** The public experimental 1H NMR evaluation set released alongside the MolDeTr paper (`examples/roi_S*.npz`). Each Region of Interest (ROI) is a cleanly phased, flat-baseline, decreasing-ppm window already padded to `6,144` points at `5.12 pts/Hz`.
+- **Raghisa Experimental Set (5 ROIs, 12 multiplets):** Five real 400 MHz experimental spectra collected by collaborator Raghisa — ethanol (`EtOH`), ethyl acetate (`EtOAc`), 2-bromoethanol (`2BrEtOH`), 2-iodopropane (`2IPr`), and 2-butanone (`2BuONE`). These spectra exposed four real-world failure modes: increasing-ppm array order, peaks placed within 300 points of the window edge, an unassigned broad exchangeable `OH` peak, and a coupled `6H` isopropyl doublet absent from training.
+
+#### Evaluation Metrics (How Performance Is Scored)
+- **Match (Recall, e.g., `42/44`):** The number of ground-truth multiplets that MolDeTr detected at the correct chemical shift, regardless of whether the predicted proton count was right.
+- **Proton-Count Accuracy (`H-Acc`, %):** The percentage of ground-truth multiplets that were *both* matched at the right chemical shift *and* assigned the exact right integer proton count (`1H`, `2H`, `3H`, `4H`, or `6H`). This is the primary headline metric in the chart below.
+- **False Positives (`FP`):** Extra, spurious detections predicted where no true multiplet exists (for example, noise spikes or curved baseline ripples mistaken for peaks).
+- **False Negatives (`FN`):** True ground-truth multiplets that the model completely missed.
+- **Shift Error (`|Δδ|`, Hz) & Coupling Error (`|ΔJ|` / `J-MAE`, Hz):** Mean absolute error in Hz between matched predicted and ground-truth multiplet centers (`|Δδ|`) and dominant scalar coupling constants (`max J`, shown as `|ΔJ|` for Zenodo and `J-MAE` for Raghisa).
+
+#### Model & Inference Parameters
+- **Detection Confidence Threshold (`thresh`, default `0.30`):** Minimum model probability score (between `0` and `1`) required to keep a predicted multiplet. Lowering `thresh` finds more weak peaks but adds false positives; raising it suppresses false positives but drops real experimental peaks.
+- **Non-Maximum Suppression Radius (`nms_dist`, default `20` pts = `3.91 Hz`):** Postprocessing merge distance across the `80` transformer queries. If two queries predict multiplets closer than `20` array points (`3.91 Hz`), only the higher-confidence prediction is kept.
+- **Injected Noise Floor (`noise_frac`, default `0.005` = `0.5%`):** Seeded Gaussian noise added during inference so ultra-clean inputs match the signal-to-noise range (`SNR 10^2` to `10^5`) seen during training.
+- **Edge Safety Margin (`300` pts = `58.6 Hz`):** Minimum quiet baseline padding needed on both sides of the `6,144`-point window so zero-padded CNN layers do not clip or distort outer multiplet lines.
+
+#### NMR Physics & Quality-Assurance Terms
+- **Magnetic Field Strength (`B0`, MHz):** Spectrometer proton Larmor frequency (e.g., `400 MHz` or `500 MHz`), stored in Bruker metadata as `SFO1` / `SF`. It converts between chemical shift (`ppm`) and frequency (`Hz`) via `Hz = ppm × MHz`.
+- **Zero-Order Phase Error (`ph0`, degrees):** A constant phase rotation across the whole spectrum that mixes symmetric absorptive peaks with antisymmetric dispersive wings and negative baseline dips. Training only covered `±8°`.
+- **First-Order Phase Error (`ph1`, degrees):** A frequency-dependent linear phase twist across the `1,200 Hz` window.
+- **Line Broadening (`LB` / `GB`, Hz):** Exponential (Lorentzian `LB`) or Gaussian (`GB`) apodization applied to the time-domain FID before Fourier transformation, which widens peaks and can merge fine `J`-splittings.
+- **Bruker Group Delay (`GRPDLY`):** Digital-filter dead-time in Bruker spectrometers that produces a broad sinusoidal baseline wave ("ringdown") if left uncorrected.
+- **Out-of-Distribution (`OOD`):** Any spectral pattern that never appeared in training (such as coupled `6H` isopropyl doublets, `ph0 > 8°`, or a `10x` taller solvent peak).
+"""
+
+SENSITIVITY_GUIDE_MD = (
+    "**How to read this chart:** Each horizontal bar shows MolDeTr's proton-count accuracy (`H-Acc`, % of 44 ground-truth multiplets) on the public Zenodo benchmark under one isolated perturbation, "
+    "with the Zenodo false-positive count (`FP`) printed beside the bar. Dark navy diamonds show the corresponding accuracy on Raghisa's 5 experimental ROIs (% of 12 multiplets). "
+    "The vertical dashed line marks the unperturbed Zenodo baseline (`90.9%`). Teal solid bars (`>= 85%`) are robust, orange hatched bars (`65–85%`) show moderate degradation, and brick cross-hatched bars (`< 65%`) mark severe Sim2Real breakdown."
+)
+
+FACTOR_SECTION_INTRO_MD = (
+    "### Interactive Failure-Mode Inspector (Real Zenodo S8 Spectrum)\n\n"
+    "Select any of the nine experimental distortion families below to read a plain-English explanation of what causes it, why MolDeTr reacts to it, and how to fix it. "
+    "The stacked plot on the right shows the unmodified public **Zenodo S8** aromatic spectrum on top (black solid trace, with teal triangles marking the ground-truth multiplets) "
+    "directly above the exact same spectrum after applying that distortion (brick dashed trace)."
+)
+
+TABLE_GUIDE_MD = (
+    "**How to read this table:** Every row is one of the 37 controlled perturbation experiments evaluated on the exact same cached MolDeTr checkpoint. "
+    "Use the dropdown above to filter by perturbation family (for example, `4_phase` for phase errors or `5_baseline` for baseline drift). "
+    "Columns `Zenodo *` summarize performance across 13 public benchmark ROIs (44 multiplets); columns `Raghisa *` summarize the 5 collaborator ROIs (12 multiplets). "
+    "Within each group, `Match` is multiplet recall, `H-Acc (%)` is exact proton-count accuracy, `FP` is spurious false positives, `|Δδ|` is mean chemical-shift error in Hz, and `|ΔJ|` / `J-MAE` is mean dominant coupling error in Hz."
+)
 
 FACTOR_CHOICES = [
     "Axis Orientation (Decreasing vs. Increasing ppm)",
@@ -60,58 +108,58 @@ FACTOR_CHOICES = [
 
 _FACTOR_GUIDES: dict[str, dict[str, str]] = {
     "Axis Orientation (Decreasing vs. Increasing ppm)": {
-        "what": "Bruker/numpy exports sometimes store chemical shift in increasing order (`0 -> 12 ppm`) instead of standard NMR decreasing order (`12 -> 0 ppm`). All 5 Raghisa ROIs were stored increasing-ppm.",
-        "why": "`flip_spectrum` in `dataloader.py:64` is dead code, so MolDeTr only saw decreasing-ppm spectra during training. Flipping reverses second-order roofing chirality, dispersive phase tails, and CNN filter responses.",
-        "impact": "Flipping Zenodo ROIs drops proton-count accuracy from **90.9% -> 81.8%**. Flipping Raghisa's `EtOH` ROI to decreasing-ppm immediately recovers both ethanol multiplets (`2H` quartet at `3.693 ppm`, `3H` triplet at `1.222 ppm`).",
-        "mitigate": "Always orient ROIs **decreasing-ppm (high -> low δ left-to-right)** before inference. MolDeTr's input check warns (`⚠`) when an increasing-ppm axis is uploaded.",
+        "what": "Standard 1H NMR spectra are plotted from high to low chemical shift (`12 -> 0 ppm`, called decreasing-ppm order). However, custom Bruker or NumPy export scripts often sort the x-axis in ascending numerical order (`0 -> 12 ppm`, increasing-ppm), which is how all 5 of Raghisa's experimental ROIs were originally stored.",
+        "why": "The random axis-flip augmentation (`flip_spectrum` in `dataloader.py:64`) is dead code that was never executed during training, so MolDeTr only ever learned from decreasing-ppm spectra. Reversing the array flips the left-right asymmetry of second-order spin-coupling roofing, dispersive phase tails, and learned convolutional filters.",
+        "impact": "Reversing the clean Zenodo ROIs drops proton-count accuracy from **90.9% to 81.8%**. Conversely, simply flipping Raghisa's ethanol (`EtOH`) ROI into decreasing-ppm order immediately recovers both ethanol multiplets cleanly (`2H` quartet at `3.693 ppm` and `3H` triplet at `1.222 ppm`).",
+        "mitigate": "Always orient every ROI in standard **decreasing-ppm order (high `δ` on the left, low `δ` on the right)** before running inference. MolDeTr's upload checker automatically displays a warning (`⚠`) if an increasing-ppm axis is detected.",
     },
     "Baseline Roll & Tilt": {
-        "what": "Real experimental spectra often carry broad sinusoidal baseline rolls (from probe ringdown / receiver dead-time `GRPDLY`) or linear tilts from imperfect baseline correction.",
-        "why": "MolDeTr trains only with tiny linear tilts (`<= 1x noise σ`) and normalizes by `max - min`. Any curved or tilted baseline raises the floor across thousands of points, triggering false-positive multiplet queries.",
-        "impact": "**Catastrophic:** `sinusoid_roll_0.15` collapses Zenodo accuracy **90.9% -> 13.6%** (`180` FP) and Raghisa **41.7% -> 16.7%** (`65` FP). `linear_tilt_0.1` drops Zenodo to **45.5%** (`88` FP), whereas a constant DC offset (`0.2`) stays at **88.6%**.",
-        "mitigate": "Run **`signed-spectrum QA`** on signal-free edges and apply cubic B-spline / polynomial baseline correction before exporting ROIs, keeping the baseline flat near `0`.",
+        "what": "Experimental 1H NMR spectra frequently contain slow wavy baseline rolls (caused by probe ringdown or uncorrected Bruker digital-filter dead-time `GRPDLY`) or straight baseline tilts left behind by imperfect automatic baseline correction.",
+        "why": "MolDeTr was trained only with tiny linear baseline slopes (`<= 1x` the noise standard deviation) and rescales every input by `max - min`. Any curved wave or tilted baseline lifts the intensity floor across thousands of array points, which causes the 80 transformer queries to fire hundreds of false-positive detections.",
+        "impact": "**Worst failure mode in the entire benchmark:** adding a `0.15x` sinusoidal baseline roll collapses Zenodo proton-count accuracy from **90.9% to 13.6%** (jumping from `7` to `180` false positives) and drops Raghisa from **41.7% to 16.7%** (`65` FP). A `0.1x` linear tilt drops Zenodo to **45.5%** (`88` FP), whereas a flat constant vertical shift (`+0.2`) barely hurts (**88.6%**).",
+        "mitigate": "Inspect the raw signed spectrum (`signed-spectrum QA`) on signal-free baseline regions and apply polynomial or cubic B-spline baseline correction before exporting ROIs so that the baseline sits flat near zero.",
     },
     "Zero-Order Phase Error (ph0)": {
-        "what": "Manual or automated phasing errors leave a mix of absorptive and dispersive (antisymmetric) Lorentzian tails around peaks.",
-        "why": "Training phase augmentation spans only `±8°` (`ph0`) and `±8°` (`ph1`). Larger `ph0` creates negative dips and broad dispersive wings that confuse the CNN boundary and multiplet-width heads.",
-        "impact": "**Catastrophic above 20°:** `ph0 = 25°` drops Zenodo accuracy **90.9% -> 63.6%** (`27` FP); `ph0 = 45°` collapses to **15.9%** (`185` FP). First-order `ph1` up to `30°` remains robust (**90.9%**).",
-        "mitigate": "Run deterministic entropy/min-disperse phasing and audit signed spectra (`signed-spectrum QA`, never masking with `abs(y)`) so `ph0` residual stays within `±8°`.",
+        "what": "Zero-order phase error (`ph0`, measured in degrees) is a constant phase offset across the whole spectrum. When a spectrum is slightly out of phase, symmetric absorptive peaks mix with antisymmetric dispersive wings that dip below the baseline on one side.",
+        "why": "MolDeTr's training augmentation only varied zero-order (`ph0`) and first-order (`ph1`) phase within `±8°`. Larger `ph0` errors create negative baseline dips and broad asymmetric tails that confuse the CNN's peak-boundary and multiplet-width predictions.",
+        "impact": "**Catastrophic above 20°:** a `25°` zero-order phase error drops Zenodo accuracy from **90.9% to 63.6%** (`27` FP), and a `45°` error collapses accuracy to **15.9%** (`185` FP). By contrast, first-order linear phase twist (`ph1`) up to `30°` across the window remains remarkably robust (**90.9%**).",
+        "mitigate": "Run deterministic phasing and inspect the signed spectrum (`signed-spectrum QA`, never hiding negative dips with `abs(y)`) to verify that residual `ph0` stays within `±8°`.",
     },
     "Noise Floor (0.005 vs. High/Zero Noise)": {
-        "what": "Low-concentration samples or few scans (`NS`) yield lower SNR (`SNR 20-100`), while synthetic/denoised spectra can be completely noiseless (`noise = 0`).",
-        "why": "MolDeTr trains on `SNR 10^2-10^5` and injects seeded `0.5%` (`0.005`) Gaussian noise at inference. Above `0.01-0.02`, noise spikes cross the `0.30` confidence threshold; at `0.000`, ultra-clean baselines trigger slight artifacts.",
-        "impact": "**Catastrophic at high noise:** `noise = 0.020` drops Zenodo **90.9% -> 29.5%** (`215` FP) and Raghisa **41.7% -> 25.0%** (`98` FP). Zero noise (`0.000`) also dips Zenodo to **79.5%**.",
-        "mitigate": "Keep `noise_frac = 0.005` for clean/synthetic inputs, and accumulate enough scans (`NS`) so real ROI noise stays below `~1%` of the main analyte peak.",
+        "what": "Low-concentration samples or acquisitions with few scans (`NS`) produce a visibly noisy baseline (signal-to-noise ratio `SNR` around `20–100`), whereas purely synthetic or aggressively denoised spectra can have a completely flat, zero-noise baseline.",
+        "why": "MolDeTr was trained on spectra with `SNR` between `10^2` and `10^5` and injects seeded `0.5%` Gaussian noise (`noise_frac = 0.005`) at inference. When real noise reaches `2%` (`sigma = 0.020`) or higher, random noise spikes cross the `0.30` detection confidence threshold; at exact zero noise (`0.000`), ultra-flat baselines sit slightly outside the training distribution.",
+        "impact": "**Catastrophic at high noise:** raising baseline noise to `sigma = 0.020` drops Zenodo accuracy from **90.9% to 29.5%** (`215` FP) and Raghisa from **41.7% to 25.0%** (`98` FP). Removing all inference noise (`noise_frac = 0.000`) also dips Zenodo accuracy from **90.9% to 79.5%**.",
+        "mitigate": "Keep the default `noise_frac = 0.005` for clean or synthetic inputs, and acquire enough scans (`NS`) on experimental samples so baseline noise stays below `~1%` of the main analyte peak height.",
     },
     "Dynamic Range & Dominant Solvent / OH Peaks": {
-        "what": "Residual solvent (`CDCl3 7.26`, `DMSO-d6 2.50`, `HDO/H2O`), TMS, or broad exchangeable `OH`/`NH` peaks can tower `3x-10x` above analyte multiplets (observed in Raghisa's `2BrEtOH` `2.453 ppm` OH peak).",
-        "why": "Min-max normalization divides the entire ROI by `max(spectrum)`. A `10x` dominant peak shrinks analyte multiplets to `0.10` amplitude, pushing small outer lines into the `0.005` noise floor.",
-        "impact": "**Catastrophic:** `dom_peak_10x` drops Zenodo accuracy **90.9% -> 45.5%** (`32` FP, `8` FN) and Raghisa **41.7% -> 16.7%** (`23` FP, `5` FN).",
-        "mitigate": "Exclude or suppress residual solvent/water/TMS regions and isolate analyte ROIs away from tall solvent or exchangeable OH singlets.",
+        "what": "Real NMR spectra often contain a huge residual solvent peak (`CDCl3` at `7.26 ppm`, `DMSO-d6` at `2.50 ppm`, `HDO/H2O`), a reference peak (`TMS`), or a tall broad exchangeable `OH`/`NH` signal (such as Raghisa's `2BrEtOH` `OH` peak at `2.453 ppm`) that is `3x–10x` taller than the analyte multiplets.",
+        "why": "Because MolDeTr applies min-max normalization across the entire `6,144`-point window, dividing by a `10x` taller solvent peak shrinks every analyte multiplet down to `0.10` amplitude, pushing weak outer multiplet lines down into the `0.005` noise floor.",
+        "impact": "**Catastrophic:** injecting a `10x` dominant peak drops Zenodo accuracy from **90.9% to 45.5%** (`32` FP, `8` missed multiplets) and drops Raghisa from **41.7% to 16.7%** (`23` FP, `5` missed).",
+        "mitigate": "Crop or mask out residual solvent, water, TMS, and broad exchangeable `OH`/`NH` singlets so that the analyte multiplets occupy the full `[0, 1]` dynamic range of each ROI.",
     },
     "Window Edges & Splitting": {
-        "what": "Cutting a `1200 Hz` ROI too tightly places multiplet lines within `~30-60 Hz` (`150-300` pts) of the left/right edges (e.g. Raghisa `EtOAc` at `idx=142` and `idx=6000`).",
-        "why": "Zero-padded CNN convolutions (`padding_mode='zeros'`) and edge boundary effects distort outer multiplet lines near `idx=0` or `idx=6143`. Conversely, naively splitting a window into `2x3072` without `1200 Hz` zero-padding breaks the `5.12 pts/Hz` scale.",
-        "impact": "Shifting signals `500` pts left drops Zenodo **90.9% -> 79.5%** and Raghisa **41.7% -> 16.7%**. Naive `window_split_2x3072` drops Zenodo to **61.4%** (`48` FP). Properly splitting & zero-padding `EtOAc` recovers ethyl acetate's `1.194 ppm` triplet.",
-        "mitigate": "Keep `>= 300` points (`~58.6 Hz`) of quiet baseline margin at both ROI edges, or split distant multiplets into separate `1200 Hz` zero-padded windows. MolDeTr's input check warns (`⚠`) on edge proximity.",
+        "what": "Cutting a `1,200 Hz` ROI too tightly places multiplet lines within `30–60 Hz` (`150–300` array points) of the left or right boundary — exactly what happened in Raghisa's ethyl acetate (`EtOAc`) ROI, where peaks sat at indices `142` and `6,000`.",
+        "why": "MolDeTr's convolutional layers use zero-padding at array boundaries (`padding_mode='zeros'`), which distorts outer multiplet lines near `idx = 0` or `idx = 6143`. On the other hand, naively splitting a `6,144`-point window into two `3,072`-point halves without zero-padding each half back to `1,200 Hz` breaks the fixed `5.12 pts/Hz` frequency scale.",
+        "impact": "Shifting Zenodo signals `500` points left drops proton-count accuracy from **90.9% to 79.5%** and Raghisa from **41.7% to 16.7%**. Naive `2x3072` splitting drops Zenodo to **61.4%** (`48` FP). Properly splitting Raghisa's `EtOAc` into two zero-padded `1,200 Hz` windows recovers the `1.194 ppm` triplet.",
+        "mitigate": "Leave at least `300` points (`58.6 Hz`) of quiet baseline at both ends of every ROI. If a molecule's multiplets span more than `~1,080 Hz`, split them into separate `1,200 Hz` zero-padded windows rather than squeezing them against the edges.",
     },
     "Linewidth & Apodization (LB / GB)": {
-        "what": "Window functions (`LB = 0.3-2.0 Hz`), poor shimming, or fast relaxation broaden lines into Lorentzian-Gaussian Voigt shapes (`FWHM = 1.17-2.34 Hz` in Raghisa).",
-        "why": "MolDeTr trains on `0.3-2.2 Hz` Lorentzians plus optional `0-3 Hz` Gaussian broadening (~35% of training). Heavy broadening (`> 1.5 Hz` extra) merges fine `J`-splittings (`< 3 Hz`) below resolution.",
-        "impact": "Adding `1.5 Hz` Gaussian broadening drops Zenodo **90.9% -> 70.5%**; `1.0 Hz` Lorentzian drops it to **77.3%**. Adding extra Gaussian broadening (`0.46 Hz`) to Raghisa did not help because its lines are already `1.17-2.34 Hz` wide.",
-        "mitigate": "Avoid over-apodizing (`LB <= 0.3 Hz`) before exporting ROIs; do not double-broaden spectra that already have `> 1 Hz` experimental linewidths.",
+        "what": "Exponential (`LB`) or Gaussian (`GB`) window functions applied before Fourier transformation, imperfect magnet shimming, or fast spin relaxation widen spectral peaks into broader Voigt shapes (Raghisa's spectra already have `1.17–2.34 Hz` full-width at half-maximum).",
+        "why": "MolDeTr trained on `0.3–2.2 Hz` Lorentzian peaks plus optional `0–3 Hz` Gaussian broadening on roughly 35% of training examples. Adding extra broadening (`> 1.5 Hz`) on top of experimental linewidths merges fine `J`-splittings (`< 3 Hz`) into single unresolved humps.",
+        "impact": "Adding `1.5 Hz` extra Gaussian broadening drops Zenodo accuracy from **90.9% to 70.5%**, and adding `1.0 Hz` Lorentzian broadening drops it to **77.3%**. Adding extra Gaussian broadening (`0.46 Hz`) to Raghisa did not help because those experimental peaks were already `1.17–2.34 Hz` wide.",
+        "mitigate": "Keep processing line broadening light (`LB <= 0.3 Hz` in TopSpin) and do not apply extra post-hoc smoothing to experimental spectra whose lines are already wider than `1 Hz`.",
     },
     "Digital Resolution (5.12 pts/Hz) & B0 Scaling": {
-        "what": "Spectrometers acquire at different `MHz` (`80, 300, 400, 500, 600 MHz`) and digital resolutions (e.g., `10k`-pt grids at `0.48-0.60 Hz/pt` vs `5.12 pts/Hz` = `0.195 Hz/pt`).",
-        "why": "Because the network has no `MHz` input, it relies on `J` couplings spanning a fixed number of points (`5.12 pts/Hz`). Scaling the grid by `0.8x` or `1.2x` or downsampling `4x` distorts apparent `J` in points.",
-        "impact": "`downsample_4x_interp` drops Zenodo accuracy **90.9% -> 61.4%**. `grid_scale_1.2x` drops Raghisa match **12/12 -> 6/12** (`6` FN).",
-        "mitigate": "Always resample the experimental spectrum in **Hz** (using `SFO1` / `base_freq_mhz`) via **`conservative integral-preserving rebinning`** onto **`5.12 pts/Hz` (`6144` pts = `1200 Hz`)**.",
+        "what": "Real NMR spectrometers operate at different magnetic field strengths (`80` to `600 MHz`) and export spectra at varying digital resolutions (for instance `0.48–0.60 Hz/pt` instead of MolDeTr's `5.12 pts/Hz` = `0.1953 Hz/pt`).",
+        "why": "Because MolDeTr never receives the spectrometer frequency (`MHz`), it interprets scalar `J`-couplings strictly by how many array points separate adjacent lines (`5.12` points per Hz). Downsampling by `4x` or stretching/compressing the Hz grid by `±20%` distorts every apparent `J`-coupling in points.",
+        "impact": "Four-fold downsampling with linear interpolation (`downsample_4x_interp`) drops Zenodo accuracy from **90.9% to 61.4%**. Stretching the Hz grid by `1.2x` drops Raghisa multiplet recall from **12/12 to 6/12** (`6` missed multiplets).",
+        "mitigate": "Always convert the experimental axis to Hz using the true spectrometer transmitter frequency (`SFO1` in Bruker metadata / `base_freq_mhz`) and resample onto exactly **`5.12 pts/Hz` (`6,144` pts = `1,200 Hz`)** using **conservative integral-preserving rebinning** rather than point-wise `np.interp`.",
     },
     "Out-of-Distribution Proton Counts (6H) & NMS (20 pts)": {
-        "what": "Real molecules contain `6H` isopropyl/gem-dimethyl doublets (like Raghisa's `2IPr` at `1.89 ppm`), `9H` tert-butyl groups, or tightly overlapped multiplets `< 20` pts (`< 3.9 Hz`) apart.",
-        "why": "MolDeTr's classification head only has 5 classes `{1, 2, 3, 4, 6}`, and **coupled `6H` multiplets are absent from training** (`MolDeTr_SI_R3`). Meanwhile, `postprocess.py` merges detections within `nms_dist = 20.0` pts (`3.9 Hz`).",
-        "impact": "On `2IPr`, the `6H` doublet is predicted as `2H` (OOD proton topology). On Zenodo, reducing NMS from `20 -> 10` pts boosts match **42/44 -> 44/44 (100%)** and H-accuracy **90.9% -> 95.5%**! Raising confidence threshold from `0.30 -> 0.50` drops Raghisa matches **12/12 -> 5/12**.",
-        "mitigate": "Treat `6H` coupled groups and `> 6H` singlets as out-of-distribution for proton integration; keep detection threshold near `0.30` and inspect closely spaced multiplets (`< 4 Hz`) manually.",
+        "what": "Organic molecules frequently contain chemically equivalent `6H` groups (such as the isopropyl doublet in Raghisa's 2-iodopropane, `2IPr`, at `1.89 ppm`), `9H` tert-butyl singlets, or neighboring multiplets separated by less than `20` array points (`3.91 Hz`).",
+        "why": "MolDeTr's proton-count classifier only outputs five classes `{1H, 2H, 3H, 4H, 6H}`, and **coupled `6H` multiplets were absent from the training set** (documented in the paper's Supporting Information, `MolDeTr_SI_R3`). Separately, `postprocess.py` merges any two predicted multiplets closer than `nms_dist = 20` points (`3.91 Hz`).",
+        "impact": "On Raghisa's `2IPr`, the coupled `6H` isopropyl doublet is misclassified as `2H` because coupled `6H` patterns are out-of-distribution (`OOD`). On Zenodo, tightening the merge radius from `20` to `10` points (`1.95 Hz`) raises recall from **42/44 to 44/44 (100%)** and proton-count accuracy from **90.9% to 95.5%**. Conversely, raising the confidence cutoff from `0.30` to `0.50` drops Raghisa recall from **12/12 to 5/12**.",
+        "mitigate": "Treat coupled `6H` groups and `> 6H` singlets as out-of-distribution for automatic proton counting, keep the detection confidence threshold near `0.30`, and manually check any multiplets spaced closer than `4 Hz`.",
     },
 }
 
