@@ -1526,6 +1526,7 @@ def build_ui() -> gr.Blocks:
                         "Raghisa FP",
                         "Raghisa |Δδ| (Hz)",
                         "Raghisa J-MAE (Hz)",
+                        "What It Tests",
                     ],
                     interactive=False,
                     wrap=True,

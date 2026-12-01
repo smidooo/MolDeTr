@@ -12,6 +12,7 @@ from app_ui.sim2real_data import ABLATION_ROWS
 def test_ablation_data_has_all_37_conditions() -> None:
     assert len(ABLATION_ROWS) == 37
     assert any(row["condition"] == "baseline" for row in ABLATION_ROWS)
+    assert all("label" in row and "what_it_tests" in row for row in ABLATION_ROWS)
 
 
 def test_factor_guides_cover_all_nine_factors() -> None:
@@ -27,8 +28,9 @@ def test_factor_guides_cover_all_nine_factors() -> None:
 def test_sensitivity_figure_builds_valid_plotly_figure() -> None:
     fig = sim2real.sensitivity_figure()
     assert isinstance(fig, go.Figure)
-    assert len(fig.data) >= 1
+    assert len(fig.data) >= 2
     assert fig.layout.title.text
+    assert "\u2014" not in fig.layout.title.text
 
 
 @pytest.mark.parametrize("choice", sim2real.FACTOR_CHOICES)
@@ -37,11 +39,22 @@ def test_factor_illustration_builds_two_trace_comparison(choice: str) -> None:
     assert isinstance(fig, go.Figure)
     assert len(fig.data) >= 2
     assert fig.layout.title.text
+    assert "\u2014" not in fig.layout.title.text
+    for ann in fig.layout.annotations or ():
+        assert "\u2014" not in (ann.text or "")
+
+
+def test_brand_v3_colors_used_in_sim2real() -> None:
+    assert sim2real.BRICK == "#9b3128"
+    assert sim2real.BLUE == "#2566b0"
+    assert sim2real.ORANGE == "#e08a1f"
+    assert sim2real.TEAL == "#1f9e8c"
 
 
 def test_filter_ablation_table_filters_by_family() -> None:
     all_rows = sim2real.filter_ablation_table("All")
     assert len(all_rows) == 37
+    assert len(all_rows[0]) == 13
     phase_rows = sim2real.filter_ablation_table("4_phase")
     assert len(phase_rows) == 5
     assert all(r[0] == "4_phase" for r in phase_rows)

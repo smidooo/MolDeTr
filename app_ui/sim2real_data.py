@@ -21,7 +21,10 @@ ABLATION_ROWS = [
     "r_fp": 8,
     "r_fn": 0,
     "r_dshift_hz": 1.446,
-    "r_j_mae_hz": 1.953
+    "r_j_mae_hz": 1.953,
+    "label": "Unperturbed baseline (thresh 0.30, NMS 20 pts)",
+    "family_label": "Baseline",
+    "what_it_tests": "Default model behavior on unperturbed ROIs"
   },
   {
     "factor": "1_axis_flip",
@@ -37,7 +40,10 @@ ABLATION_ROWS = [
     "r_fp": 7,
     "r_fn": 1,
     "r_dshift_hz": 1.448,
-    "r_j_mae_hz": 2.883
+    "r_j_mae_hz": 2.883,
+    "label": "Axis flip (increasing <-> decreasing ppm)",
+    "family_label": "Axis orientation",
+    "what_it_tests": "Reversing 1D array order (chirality & CNN direction)"
   },
   {
     "factor": "2_edge_pad",
@@ -53,7 +59,10 @@ ABLATION_ROWS = [
     "r_fp": 17,
     "r_fn": 4,
     "r_dshift_hz": 1.344,
-    "r_j_mae_hz": 3.088
+    "r_j_mae_hz": 3.088,
+    "label": "Shift 500 pts left (near left edge)",
+    "family_label": "Window edges & splitting",
+    "what_it_tests": "Peaks pushed within 300-pt left CNN margin"
   },
   {
     "factor": "2_edge_pad",
@@ -69,7 +78,10 @@ ABLATION_ROWS = [
     "r_fp": 4,
     "r_fn": 3,
     "r_dshift_hz": 1.777,
-    "r_j_mae_hz": 0.679
+    "r_j_mae_hz": 0.679,
+    "label": "Shift 500 pts right (near right edge)",
+    "family_label": "Window edges & splitting",
+    "what_it_tests": "Peaks pushed within 300-pt right CNN margin"
   },
   {
     "factor": "2_edge_pad",
@@ -85,7 +97,10 @@ ABLATION_ROWS = [
     "r_fp": 9,
     "r_fn": 2,
     "r_dshift_hz": 1.301,
-    "r_j_mae_hz": 2.192
+    "r_j_mae_hz": 2.192,
+    "label": "Zero out 256 pts at both edges",
+    "family_label": "Window edges & splitting",
+    "what_it_tests": "Hard signal truncation inside 256-pt border"
   },
   {
     "factor": "2_edge_pad",
@@ -101,7 +116,10 @@ ABLATION_ROWS = [
     "r_fp": 18,
     "r_fn": 0,
     "r_dshift_hz": 1.751,
-    "r_j_mae_hz": 2.148
+    "r_j_mae_hz": 2.148,
+    "label": "Naive 2x3072 window split (no zero-pad)",
+    "family_label": "Window edges & splitting",
+    "what_it_tests": "Halving ROI length without restoring 1200 Hz scale"
   },
   {
     "factor": "3_broadening",
@@ -117,7 +135,10 @@ ABLATION_ROWS = [
     "r_fp": 8,
     "r_fn": 0,
     "r_dshift_hz": 1.549,
-    "r_j_mae_hz": 2.06
+    "r_j_mae_hz": 2.06,
+    "label": "Gaussian broadening (+0.5 Hz)",
+    "family_label": "Line broadening (LB/GB)",
+    "what_it_tests": "Mild Voigt Gaussian apodization"
   },
   {
     "factor": "3_broadening",
@@ -133,7 +154,10 @@ ABLATION_ROWS = [
     "r_fp": 14,
     "r_fn": 1,
     "r_dshift_hz": 1.308,
-    "r_j_mae_hz": 1.994
+    "r_j_mae_hz": 1.994,
+    "label": "Gaussian broadening (+1.5 Hz)",
+    "family_label": "Line broadening (LB/GB)",
+    "what_it_tests": "Moderate Gaussian broadening merging fine J"
   },
   {
     "factor": "3_broadening",
@@ -149,7 +173,10 @@ ABLATION_ROWS = [
     "r_fp": 10,
     "r_fn": 1,
     "r_dshift_hz": 2.015,
-    "r_j_mae_hz": 1.401
+    "r_j_mae_hz": 1.401,
+    "label": "Gaussian broadening (+3.0 Hz)",
+    "family_label": "Line broadening (LB/GB)",
+    "what_it_tests": "Heavy Gaussian broadening beyond typical shim"
   },
   {
     "factor": "3_broadening",
@@ -165,7 +192,10 @@ ABLATION_ROWS = [
     "r_fp": 9,
     "r_fn": 1,
     "r_dshift_hz": 3.096,
-    "r_j_mae_hz": 1.448
+    "r_j_mae_hz": 1.448,
+    "label": "Lorentzian broadening (+1.0 Hz)",
+    "family_label": "Line broadening (LB/GB)",
+    "what_it_tests": "Extra exponential FID apodization (LB=1 Hz)"
   },
   {
     "factor": "3_broadening",
@@ -181,7 +211,10 @@ ABLATION_ROWS = [
     "r_fp": 10,
     "r_fn": 1,
     "r_dshift_hz": 2.307,
-    "r_j_mae_hz": 0.889
+    "r_j_mae_hz": 0.889,
+    "label": "Lorentzian broadening (+3.0 Hz)",
+    "family_label": "Line broadening (LB/GB)",
+    "what_it_tests": "Heavy exponential apodization (LB=3 Hz)"
   },
   {
     "factor": "4_phase",
@@ -197,7 +230,10 @@ ABLATION_ROWS = [
     "r_fp": 5,
     "r_fn": 0,
     "r_dshift_hz": 1.804,
-    "r_j_mae_hz": 1.916
+    "r_j_mae_hz": 1.916,
+    "label": "Zero-order phase error (ph0 = 10 deg)",
+    "family_label": "Phase error (ph0/ph1)",
+    "what_it_tests": "Slight dispersive phase just past +-8 deg training"
   },
   {
     "factor": "4_phase",
@@ -213,7 +249,10 @@ ABLATION_ROWS = [
     "r_fp": 18,
     "r_fn": 0,
     "r_dshift_hz": 2.411,
-    "r_j_mae_hz": 5.252
+    "r_j_mae_hz": 5.252,
+    "label": "Zero-order phase error (ph0 = 25 deg)",
+    "family_label": "Phase error (ph0/ph1)",
+    "what_it_tests": "Moderate dispersive lobes & negative dips"
   },
   {
     "factor": "4_phase",
@@ -229,7 +268,10 @@ ABLATION_ROWS = [
     "r_fp": 64,
     "r_fn": 6,
     "r_dshift_hz": 10.16,
-    "r_j_mae_hz": 10.623
+    "r_j_mae_hz": 10.623,
+    "label": "Zero-order phase error (ph0 = 45 deg)",
+    "family_label": "Phase error (ph0/ph1)",
+    "what_it_tests": "Severe 45-deg phase mix (catastrophic FPs)"
   },
   {
     "factor": "4_phase",
@@ -245,7 +287,10 @@ ABLATION_ROWS = [
     "r_fp": 6,
     "r_fn": 0,
     "r_dshift_hz": 1.397,
-    "r_j_mae_hz": 1.296
+    "r_j_mae_hz": 1.296,
+    "label": "First-order phase tilt (ph1 = 15 deg)",
+    "family_label": "Phase error (ph0/ph1)",
+    "what_it_tests": "Linear phase roll across the 1200 Hz window"
   },
   {
     "factor": "4_phase",
@@ -261,7 +306,10 @@ ABLATION_ROWS = [
     "r_fp": 6,
     "r_fn": 0,
     "r_dshift_hz": 2.003,
-    "r_j_mae_hz": 1.167
+    "r_j_mae_hz": 1.167,
+    "label": "First-order phase tilt (ph1 = 30 deg)",
+    "family_label": "Phase error (ph0/ph1)",
+    "what_it_tests": "Strong linear phase roll across the window"
   },
   {
     "factor": "5_baseline",
@@ -277,7 +325,10 @@ ABLATION_ROWS = [
     "r_fp": 7,
     "r_fn": 0,
     "r_dshift_hz": 2.038,
-    "r_j_mae_hz": 1.85
+    "r_j_mae_hz": 1.85,
+    "label": "Constant DC baseline offset (+0.2)",
+    "family_label": "Baseline distortion",
+    "what_it_tests": "Uniform vertical shift before min-max scaling"
   },
   {
     "factor": "5_baseline",
@@ -293,7 +344,10 @@ ABLATION_ROWS = [
     "r_fp": 45,
     "r_fn": 3,
     "r_dshift_hz": 10.155,
-    "r_j_mae_hz": 6.268
+    "r_j_mae_hz": 6.268,
+    "label": "Linear baseline tilt (0.1x max)",
+    "family_label": "Baseline distortion",
+    "what_it_tests": "Sloped baseline raising floor on one side"
   },
   {
     "factor": "5_baseline",
@@ -309,7 +363,10 @@ ABLATION_ROWS = [
     "r_fp": 76,
     "r_fn": 2,
     "r_dshift_hz": 7.026,
-    "r_j_mae_hz": 5.812
+    "r_j_mae_hz": 5.812,
+    "label": "Linear baseline tilt (0.3x max)",
+    "family_label": "Baseline distortion",
+    "what_it_tests": "Steep linear baseline tilt across ROI"
   },
   {
     "factor": "5_baseline",
@@ -325,7 +382,10 @@ ABLATION_ROWS = [
     "r_fp": 65,
     "r_fn": 6,
     "r_dshift_hz": 5.537,
-    "r_j_mae_hz": 10.456
+    "r_j_mae_hz": 10.456,
+    "label": "Sinusoidal baseline roll (0.15x max)",
+    "family_label": "Baseline distortion",
+    "what_it_tests": "Curved ringdown/GRPDLY wave across baseline"
   },
   {
     "factor": "6_noise",
@@ -341,7 +401,10 @@ ABLATION_ROWS = [
     "r_fp": 9,
     "r_fn": 1,
     "r_dshift_hz": 1.266,
-    "r_j_mae_hz": 2.131
+    "r_j_mae_hz": 2.131,
+    "label": "Zero injected noise (noise_frac = 0)",
+    "family_label": "Noise floor",
+    "what_it_tests": "Ultra-clean noiseless input (OOD vs SNR 1e2-1e5)"
   },
   {
     "factor": "6_noise",
@@ -357,7 +420,10 @@ ABLATION_ROWS = [
     "r_fp": 98,
     "r_fn": 7,
     "r_dshift_hz": 4.661,
-    "r_j_mae_hz": 12.801
+    "r_j_mae_hz": 12.801,
+    "label": "High Gaussian noise (sigma = 0.020)",
+    "family_label": "Noise floor",
+    "what_it_tests": "2% baseline noise crossing 0.30 confidence"
   },
   {
     "factor": "6_noise",
@@ -373,7 +439,10 @@ ABLATION_ROWS = [
     "r_fp": 98,
     "r_fn": 8,
     "r_dshift_hz": 5.292,
-    "r_j_mae_hz": 7.946
+    "r_j_mae_hz": 7.946,
+    "label": "Very high noise (sigma = 0.050)",
+    "family_label": "Noise floor",
+    "what_it_tests": "5% noise floor masking weak outer multiplet lines"
   },
   {
     "factor": "6_noise",
@@ -389,7 +458,10 @@ ABLATION_ROWS = [
     "r_fp": 93,
     "r_fn": 7,
     "r_dshift_hz": 8.629,
-    "r_j_mae_hz": 6.338
+    "r_j_mae_hz": 6.338,
+    "label": "Extreme noise (sigma = 0.100)",
+    "family_label": "Noise floor",
+    "what_it_tests": "10% noise floor (low-SNR benchtop regime)"
   },
   {
     "factor": "7_dynamic_range",
@@ -405,7 +477,10 @@ ABLATION_ROWS = [
     "r_fp": 16,
     "r_fn": 3,
     "r_dshift_hz": 3.006,
-    "r_j_mae_hz": 1.67
+    "r_j_mae_hz": 1.67,
+    "label": "Dominant 3x solvent/OH peak",
+    "family_label": "Dynamic range & solvent",
+    "what_it_tests": "3x tall singlet compressing analyte dynamic range"
   },
   {
     "factor": "7_dynamic_range",
@@ -421,7 +496,10 @@ ABLATION_ROWS = [
     "r_fp": 23,
     "r_fn": 5,
     "r_dshift_hz": 10.702,
-    "r_j_mae_hz": 1.876
+    "r_j_mae_hz": 1.876,
+    "label": "Dominant 10x solvent/OH peak",
+    "family_label": "Dynamic range & solvent",
+    "what_it_tests": "10x tall singlet crushing analyte into 0.005 noise"
   },
   {
     "factor": "7_dynamic_range",
@@ -437,7 +515,10 @@ ABLATION_ROWS = [
     "r_fp": 9,
     "r_fn": 1,
     "r_dshift_hz": 2.062,
-    "r_j_mae_hz": 1.715
+    "r_j_mae_hz": 1.715,
+    "label": "Top-clipping at 50% peak height",
+    "family_label": "Dynamic range & solvent",
+    "what_it_tests": "Detector saturation / truncated tall peaks"
   },
   {
     "factor": "7_dynamic_range",
@@ -453,7 +534,10 @@ ABLATION_ROWS = [
     "r_fp": 57,
     "r_fn": 4,
     "r_dshift_hz": 11.234,
-    "r_j_mae_hz": 7.342
+    "r_j_mae_hz": 7.342,
+    "label": "Square-root amplitude compression",
+    "family_label": "Dynamic range & solvent",
+    "what_it_tests": "Non-linear intensity scaling boosting noise floor"
   },
   {
     "factor": "8_resampling",
@@ -469,7 +553,10 @@ ABLATION_ROWS = [
     "r_fp": 7,
     "r_fn": 0,
     "r_dshift_hz": 1.378,
-    "r_j_mae_hz": 1.877
+    "r_j_mae_hz": 1.877,
+    "label": "2x downsample + linear interp",
+    "family_label": "Resampling & grid scale",
+    "what_it_tests": "Coarser digitization interpolated back to 6144 pts"
   },
   {
     "factor": "8_resampling",
@@ -485,7 +572,10 @@ ABLATION_ROWS = [
     "r_fp": 5,
     "r_fn": 0,
     "r_dshift_hz": 1.517,
-    "r_j_mae_hz": 2.479
+    "r_j_mae_hz": 2.479,
+    "label": "4x downsample + linear interp",
+    "family_label": "Resampling & grid scale",
+    "what_it_tests": "Severe under-sampling distorting J spacing"
   },
   {
     "factor": "8_resampling",
@@ -501,7 +591,10 @@ ABLATION_ROWS = [
     "r_fp": 8,
     "r_fn": 0,
     "r_dshift_hz": 2.334,
-    "r_j_mae_hz": 2.086
+    "r_j_mae_hz": 2.086,
+    "label": "Hz grid scaled 0.8x (compressed)",
+    "family_label": "Resampling & grid scale",
+    "what_it_tests": "Wrong sweep-width / B0 scaling (-20% pts/Hz)"
   },
   {
     "factor": "8_resampling",
@@ -517,7 +610,10 @@ ABLATION_ROWS = [
     "r_fp": 16,
     "r_fn": 6,
     "r_dshift_hz": 1.334,
-    "r_j_mae_hz": 2.531
+    "r_j_mae_hz": 2.531,
+    "label": "Hz grid scaled 1.2x (stretched)",
+    "family_label": "Resampling & grid scale",
+    "what_it_tests": "Wrong sweep-width / B0 scaling (+20% pts/Hz)"
   },
   {
     "factor": "9_postprocess",
@@ -533,7 +629,10 @@ ABLATION_ROWS = [
     "r_fp": 32,
     "r_fn": 0,
     "r_dshift_hz": 1.446,
-    "r_j_mae_hz": 1.953
+    "r_j_mae_hz": 1.953,
+    "label": "Low confidence cutoff (0.15, NMS 20)",
+    "family_label": "Postprocessing (thresh/NMS)",
+    "what_it_tests": "Permissive detection threshold increasing FPs"
   },
   {
     "factor": "9_postprocess",
@@ -549,7 +648,10 @@ ABLATION_ROWS = [
     "r_fp": 1,
     "r_fn": 7,
     "r_dshift_hz": 2.281,
-    "r_j_mae_hz": 0.87
+    "r_j_mae_hz": 0.87,
+    "label": "Strict confidence cutoff (0.50, NMS 20)",
+    "family_label": "Postprocessing (thresh/NMS)",
+    "what_it_tests": "High threshold dropping experimental recall"
   },
   {
     "factor": "9_postprocess",
@@ -565,7 +667,10 @@ ABLATION_ROWS = [
     "r_fp": 0,
     "r_fn": 9,
     "r_dshift_hz": 1.577,
-    "r_j_mae_hz": 0.787
+    "r_j_mae_hz": 0.787,
+    "label": "Very strict cutoff (0.70, NMS 20)",
+    "family_label": "Postprocessing (thresh/NMS)",
+    "what_it_tests": "Aggressive threshold missing real multiplets"
   },
   {
     "factor": "9_postprocess",
@@ -581,7 +686,10 @@ ABLATION_ROWS = [
     "r_fp": 14,
     "r_fn": 0,
     "r_dshift_hz": 1.446,
-    "r_j_mae_hz": 2.079
+    "r_j_mae_hz": 2.079,
+    "label": "Tighter NMS radius (10 pts, thresh 0.30)",
+    "family_label": "Postprocessing (thresh/NMS)",
+    "what_it_tests": "Halving merge radius to 1.95 Hz (44/44 Zenodo!)"
   },
   {
     "factor": "9_postprocess",
@@ -597,6 +705,9 @@ ABLATION_ROWS = [
     "r_fp": 2,
     "r_fn": 0,
     "r_dshift_hz": 2.198,
-    "r_j_mae_hz": 1.702
+    "r_j_mae_hz": 1.702,
+    "label": "Wider NMS radius (40 pts, thresh 0.30)",
+    "family_label": "Postprocessing (thresh/NMS)",
+    "what_it_tests": "Doubling merge radius to 7.8 Hz (over-merging)"
   }
 ]
