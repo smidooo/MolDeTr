@@ -45,7 +45,7 @@ from moldetr.inference import build_model, load_checkpoint, run
 from moldetr.postprocess import decode_predictions, load_extrema
 from moldetr.simulate import COUPLING_EPS_HZ, coupling_blocks, simulate_systems
 from moldetr.validation import INPUT_LENGTH, POINTS_PER_HZ, validate_spectrum
-from app_ui import grading
+from app_ui import grading, sim2real
 from app_ui.plotting import (  # BRAND: interactive Plotly plots
     assignment_rows,
     comparison_figure,
@@ -1480,6 +1480,57 @@ def build_ui() -> gr.Blocks:
                             label="GT vs detected (nearest-δ matched)", interactive=False, wrap=True
                         )
                         gr.Markdown(OUTPUT_CAPTION, elem_classes="md-footnote")
+            with gr.Tab("Sim2Real & Scope"):
+                gr.Markdown(sim2real.ENCODING_EXPLAINER_MD)
+                sim2real_sensitivity_plot = gr.Plot(
+                    value=sim2real.sensitivity_figure(),
+                    label="Proton-count accuracy across 37 Sim2Real perturbations",
+                    elem_id="sim2real-sensitivity-plot",
+                )
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=1):
+                        sim2real_factor = gr.Dropdown(
+                            sim2real.FACTOR_CHOICES,
+                            value=sim2real.FACTOR_CHOICES[0],
+                            label="Inspect a Sim2Real / Generalization factor",
+                            elem_id="sim2real-factor",
+                        )
+                        sim2real_guide_md = gr.Markdown(
+                            sim2real.render_factor_guide(sim2real.FACTOR_CHOICES[0]),
+                            elem_id="sim2real-guide",
+                        )
+                    with gr.Column(scale=1):
+                        sim2real_factor_plot = gr.Plot(
+                            value=sim2real.factor_illustration_figure(sim2real.FACTOR_CHOICES[0]),
+                            label="Visual comparison: clean vs. real-world perturbation",
+                            elem_id="sim2real-factor-plot",
+                        )
+                sim2real_family = gr.Dropdown(
+                    sim2real.FACTOR_FAMILIES,
+                    value="All",
+                    label="Filter full 37-condition ablation table by factor family",
+                    elem_id="sim2real-family",
+                )
+                sim2real_table = gr.Dataframe(
+                    value=sim2real.filter_ablation_table("All"),
+                    headers=[
+                        "Factor",
+                        "Condition",
+                        "Zenodo Match",
+                        "Zenodo H-Acc (%)",
+                        "Zenodo FP",
+                        "Zenodo |Δδ| (Hz)",
+                        "Zenodo |ΔJ| (Hz)",
+                        "Raghisa Match",
+                        "Raghisa H-Acc (%)",
+                        "Raghisa FP",
+                        "Raghisa |Δδ| (Hz)",
+                        "Raghisa J-MAE (Hz)",
+                    ],
+                    interactive=False,
+                    wrap=True,
+                    elem_id="sim2real-table",
+                )
 
         # Explicit api_names: without them Gradio derives endpoint ids from the callback names, so
         # the two `_spec_report` wirings became `/_spec_report` and `/_spec_report_1` — a public API
@@ -1626,6 +1677,18 @@ def build_ui() -> gr.Blocks:
                 api_name=f"redistort_{_name}",
                 trigger_mode="always_last",
             )
+        sim2real_factor.change(
+            lambda c: (sim2real.render_factor_guide(c), sim2real.factor_illustration_figure(c)),
+            inputs=sim2real_factor,
+            outputs=[sim2real_guide_md, sim2real_factor_plot],
+            api_name="sim2real_factor_guide",
+        )
+        sim2real_family.change(
+            sim2real.filter_ablation_table,
+            inputs=sim2real_family,
+            outputs=sim2real_table,
+            api_name="sim2real_filter_table",
+        )
     return demo
 
 
