@@ -7,7 +7,7 @@ name = "moldetr"
 version = "1.4.2"
 description = "1D Deformable DETR for automated detection of NMR multiplets in 1H spectra (MolDeTr)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Nicolas Schmid" }]
 keywords = ["NMR", "multiplet detection", "deformable DETR", "deep learning", "spectroscopy"]
@@ -19,7 +19,6 @@ keywords = ["NMR", "multiplet detection", "deformable DETR", "deep learning", "s
 classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Intended Audience :: Science/Research",
@@ -83,11 +82,10 @@ app = [
     # Note what CI does and does not do: it never installs 6.20.0, so it re-proves the fix is
     # PRESENT at the pinned floor, not that 6.20 fails -- that half is the out-of-band measurement
     # above.
-    # Ceiling <6.29 (2026-10-07): gradio 6.29.1 breaks the WebKit zoom-reset journey
-    # (`test_spectrum_plot_zooms_and_resets[webkit]`), 3/3 runs, while unchanged main passes 33/33
-    # on 6.28.0. WebKit is Safari, so this may be a real user-facing regression. Lift the cap once
-    # the cause is understood; deploy/requirements-demo.txt must carry the identical specifier.
-    "gradio>=6.21,<6.29",
+    # Ceiling <7 (updated 2026-11-30): gradio 6.32.0 requires Pillow<14 (allowing Pillow 13.0.0,
+    # which fixes GHSA-8g5g-8vmr-9782), passes G4 (py3.11/py3.12), e2e (5/5), G7 (4/4), and
+    # test_spectrum_plot_zooms_and_resets[firefox]; deploy/requirements-demo.txt must match.
+    "gradio>=6.21,<7",
     "plotly>=5",  # interactive spectrum in the Gradio GUI (plotting.spectrum_figure)
 ]
 dev = [
@@ -97,10 +95,6 @@ dev = [
     "ruff>=0.1",
     "mypy>=1.0",
     "hypothesis>=6.0",  # property-based tests (tests/test_properties.py)
-    # tests/test_public_api.py reads pyproject.toml to assert the packaging contract. `tomllib` is
-    # 3.11+ and this package supports 3.10, so the backport keeps that coverage on the oldest
-    # supported interpreter instead of skipping it exactly where a packaging slip is likeliest.
-    "tomli>=2.0; python_version < '3.11'",
     # scripts/build_diagram_fonts.py rebuilds the vendored diagram subsets. It resolved before this
     # line only by accident -- fontTools arrives transitively via matplotlib, brotli via gradio --
     # so the font build worked or not depending on which extras happened to be installed.
@@ -136,14 +130,33 @@ moldetr = "moldetr.cli:main"
 # neither package-data nor picked up by the default license-file globs. A third-party notice that
 # reaches only people browsing the repository does not reach the people who install the package.
 license-files = ["LICENSE", "THIRD_PARTY.md"]
+# The Gradio entry point is a single module at the repository root.
+py-modules = ["app"]
 
 [tool.setuptools.packages.find]
-include = ["moldetr*"]
+# `moldetr.cli` is a thin dispatcher: it imports `scripts.*` and `app` and runs the Hydra script by
+# path, all relative to the directory that CONTAINS the `moldetr` package. The installed commands
+# therefore only work if those siblings land beside it in site-packages, so they ship in the wheel
+# with the same layout the checkout has. `scripts`, `conf*`, `examples` and `structured_output` have
+# no __init__.py and are picked up as namespace packages (`namespaces` is on by default for
+# pyproject configuration; spelled out here because the layout depends on it). Nothing is moved.
+# The 974 MB checkpoint and any generated output are not listed anywhere below, so they cannot ship;
+# `tests/test_packaging_wheel.py` asserts that on a real wheel.
+include = ["moldetr*", "scripts", "app_ui*", "conf*", "examples", "structured_output"]
+namespaces = true
 
 [tool.setuptools.package-data]
 # PEP 561: without this marker, type checkers treat the installed package as untyped and every
 # downstream needs an `ignore_missing_imports` override, which hides real errors alongside the noise.
-"moldetr" = ["py.typed"]
+"moldetr" = ["py.typed", "assets/extrema.txt"]
+# Small runtime resources only: the embedded GUI font and its licence, the three bundled example
+# spectra, the committed ground-truth ROI JSON, and the Hydra configuration tree.
+"app_ui" = ["fonts/*.woff2", "fonts/OFL.txt"]
+"examples" = ["*.npz"]
+"structured_output" = ["*.json"]
+"conf" = ["*.yaml"]
+"conf.files" = ["*.yaml"]
+"conf.fixed_distortions" = ["*.yaml"]
 # Ship the deformable-attention op sources so the CUDA extension can be built.
 "moldetr.model.ops" = [
     "make.sh",
@@ -176,7 +189,8 @@ include = ["moldetr*"]
 #   plotstyle.py -- matplotlib-facing, same `Any` problem as the torch modules.
 #
 # Every candidate is verified against the FLOOR, not against what happens to be installed:
-# python 3.10 with numpy 2.2.6 (what CI resolves for its oldest leg) *and* 3.12 with numpy 2.5.1.
+# the oldest CI leg (3.11 since 3.10 was dropped on 2026-11-09; the 3.10 + numpy 2.2.6 measurement
+# recorded below predates that) *and* 3.12 with numpy 2.5.1.
 # Checking only the newest numpy is what shipped a py.typed contract that was wrong for this
 # package's own declared `numpy>=1.23` -- see the v1.1.0 CI failure where every 3.10 leg went red
 # on `Missing type arguments for generic type "ndarray"` while every 3.11 leg passed.
@@ -192,7 +206,7 @@ ignore_errors = true
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 # Research code: keep the gate light. Focus on real errors, not style churn.
@@ -237,10 +251,11 @@ testpaths = ["tests"]
 # Declare a marker when a test carries it, not in anticipation — an aspirational marker is
 # indistinguishable from a working one right up until it matters.
 markers = [
-    "unit: fast, weight-free unit test (a subset; CI runs `-m 'not e2e and not browser and not network'`)",
+    "unit: fast, weight-free unit test (a subset; CI runs `-m 'not model and not e2e and not browser and not network'`)",
     "e2e: in-process gradio_client end-to-end test (needs the .[app] extra)",
     "browser: Playwright browser test (opt-in; needs `playwright install`)",
     "model: requires the real 974 MB checkpoint (local only)",
+    "wheel: builds a wheel from the packaged sources and runs it from a clean directory (offline, no install)",
     # Returned 2026-08-08 WITH tests, having been deleted in #35 for having none.
     # `tests/test_integrations.py` checks DOIs, badges through camo, and the weight mirrors — the
     # outward-looking half that nothing covered when the DOI badge broke and a user had to report it.

@@ -58,7 +58,10 @@ EXCLUDED_RULES = {
 # with no text and no aria-label, so WebKit derives no accessible name (Chromium does — this only
 # surfaces on the cross-browser matrix). Plotly exposes `displaylogo:false` as a *config* option,
 # which Gradio's gr.Plot does not pass through, so it cannot be removed from here.
-THIRD_PARTY_NODE_MARKERS = ("modebar-btn",)
+# `.upload-container`: Gradio 6.32.0's `gr.File` dropzone renders
+#   <button class="upload-container svelte-8prmba ..." aria-label="Click to upload or drop files">
+# whose visible text ("Drop File Here - or - Click to Upload") triggers `label-content-name-mismatch`.
+THIRD_PARTY_NODE_MARKERS = ("modebar-btn", "upload-container")
 
 
 def _is_third_party(node: dict) -> bool:

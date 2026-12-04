@@ -29,7 +29,7 @@ import pytest
 
 if sys.version_info >= (3, 11):
     import tomllib
-else:  # `tomllib` landed in 3.11; this package supports 3.10, so use the backport there.
+else:  # unreachable while `requires-python >= 3.11`; kept so a stray older interpreter says why
     import tomli as tomllib
 
 REPO = Path(__file__).resolve().parent.parent
@@ -585,4 +585,32 @@ def test_cli_app_names_the_app_extra_not_the_model_extra() -> None:
     combined = result.stdout + result.stderr
     assert "moldetr[app]" in combined, (
         f"`moldetr app` must point at the extra that actually supplies gradio:\n{combined}"
+    )
+
+
+SUPPORTED_PYTHONS = {"3.11", "3.12"}
+
+
+@pytest.mark.unit
+def test_supported_pythons_are_exactly_3_11_and_3_12_on_every_surface() -> None:
+    """One range, stated the same everywhere it is stated.
+
+    3.10 is out of scope for new releases. The conda lockfile and old CHANGELOG entries are
+    historical records of the training environment and of measurements taken on 3.10, so they are
+    asserted UNCHANGED below rather than rewritten.
+    """
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    assert _classifier_pythons() == SUPPORTED_PYTHONS
+    assert _ci_matrix_pythons() == SUPPORTED_PYTHONS
+    assert 'requires-python = ">=3.11"' in pyproject
+    assert 'target-version = "py311"' in pyproject
+    assert "python_version < '3.11'" not in pyproject, "dead 3.10 backport marker"
+    env = (REPO / "environment.yml").read_text(encoding="utf-8")
+    assert re.search(r"^\s*- python=3\.11\s*$", env, re.M), "environment.yml pins another Python"
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert "Python-3.11%2B" in readme and "Python 3.11–3.12" in readme
+    assert "Python 3.10" not in readme and "Python-3.10" not in readme
+    lock = (REPO / "deploy" / "conda-lock-linux64.txt").read_text(encoding="utf-8")
+    assert "python-3.10.8-h7a1cb2a_1.conda" in lock, (
+        "historical training lock must stay as recorded"
     )

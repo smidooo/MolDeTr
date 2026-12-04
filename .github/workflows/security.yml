@@ -62,12 +62,23 @@ jobs:
         # The full app+eval surface, because auditing a subset would report a clean tree while the
         # documented install pulls more than was scanned.
         run: |
-          python -m pip install --upgrade pip pip-audit
+          python -m pip install --upgrade pip "setuptools>=84.1.0" pip-audit
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install -e ".[dev,app,eval]"
+          pip install -e ".[dev,app,eval,browser]"
+      - name: Record the installed-distribution inventory
+        # Taken from the exact environment that is about to be audited: same interpreter, after the
+        # last install, before pip-audit. `scripts/pip_audit_ratchet.py --inventory` then requires the
+        # audit to cover exactly this set, so a run that silently dropped one package fails even when
+        # hundreds of others were audited (the count floor alone cannot see that). Nothing may install
+        # between this step and the ratchet; `tests/test_security_workflow.py` pins the order.
+        # Read from `importlib.metadata`, not `pip list`, which is what pip-audit itself reads.
+        env:
+          AUDIT_INVENTORY_PATH: ${{ runner.temp }}/audit-inventory.json
+        run: python scripts/audit_inventory.py "$AUDIT_INVENTORY_PATH"
+
       - name: Audit
-        # PROMOTED TO A BASELINE RATCHET 2026-08-27 -- this step can fail the job now. It could not
-        # before: read on for why, and for why it is written the way it is.
+        # PROMOTED TO A BASELINE RATCHET 2026-08-27. The ratchet step below can fail the job; this
+        # step only records what pip-audit said, and cannot hide a broken tool (see the status file).
         #
         # `--strict` WAS HERE AND AUDITED NOTHING. Measured 2026-08-08, from the one run this lane
         # had had up to that point (it is gated off `pull_request`, so only a push to main or the
@@ -89,58 +100,41 @@ jobs:
         # audit". Dropping it is the fix; `--skip-editable` just keeps the output free of a warning
         # about a non-problem. Both pinned by tests/test_security_workflow.py.
         #
+        # `--vulnerability-service osv`: PyPI's exact-version endpoint 404s on the official
+        # `torch==...+cpu` wheels, OSV answers for them unchanged (docs/maintenance/security-blockers.md).
+        #
         # NOISE FLOOR MEASURED 2026-08-27: four non-`pull_request` runs since (32900395452,
         # 32901672474, 32933744669, 32936796469) all report the identical
         # `setuptools 79.0.1 PYSEC-2026-3447` -- a stable, single-package floor, and it is the
-        # runner's own build toolchain (`pip install --upgrade pip pip-audit` above), not anything
-        # this project declares. That measurement lives in `.github/pip-audit-baseline.json`, not
-        # here, so it can be reviewed and dated independently of this file.
+        # runner's own build toolchain, not anything this project declares. That measurement lives in
+        # `.github/pip-audit-baseline.json`, not here, so it can be reviewed and dated independently.
         #
-        # Plain `pip-audit` (no `--strict`) exits 1 whenever ANY vulnerability is found, known or
-        # not -- that is not an error, it is the normal signal `scripts/pip_audit_ratchet.py` below
-        # needs to see. So this step tolerates a nonzero exit, but does NOT blanket-swallow it: a
-        # `pip-audit` invocation can also exit 1 on a genuine internal failure (a `_fatal()` call, a
-        # network error reaching the advisory service), and swallowing that would recreate the exact
-        # defect this promotion exists to fix, just one layer down. The discriminator is the output,
-        # not the exit code: `--format json` always produces a JSON object with a `dependencies` key
-        # on the two real paths (clean or found-vulnerabilities) -- verified against
-        # `pip_audit/_format/json.py` 2.10.1 -- and never reaches that formatter on a fatal path. So
-        # "valid JSON with a dependencies key" is treated as "the audit ran", and anything else is a
-        # real failure of the tool, reported as such rather than silently passed through.
+        # EXIT STATUS. Plain pip-audit exits 1 whenever ANY vulnerability is found; that is the
+        # normal signal the ratchet needs, so the status is captured with `|| audit_status=$?` rather
+        # than swallowed, and written to a file. It also exits non-zero for a genuine tool failure.
+        # The old step told the two apart by whether the output parsed as JSON; the ratchet now reads
+        # the status itself and accepts only the documented outcomes, 0 (clean) and 1 (findings), and
+        # only when the JSON agrees. Any other status, unparseable JSON, or a missing file fails.
         env:
-          # Passed as an env var and read via `os.environ`, not interpolated into the Python source
-          # below: embedding an arbitrary path into a string literal is exactly the kind of fragile
-          # construct this project's own conventions warn against (a backslash in the path can form
-          # an unintended escape sequence), and it costs nothing to avoid.
           AUDIT_JSON_PATH: ${{ runner.temp }}/pip-audit.json
+          AUDIT_STATUS_PATH: ${{ runner.temp }}/pip-audit.status
         run: |
-          set +e
-          pip-audit --skip-editable --desc --format json > "$AUDIT_JSON_PATH"
-          audit_status=$?
-          set -e
-          if ! python -c "
-          import json, os, sys
-          try:
-              data = json.load(open(os.environ['AUDIT_JSON_PATH'], encoding='utf-8'))
-          except Exception:
-              sys.exit(1)
-          sys.exit(0 if 'dependencies' in data else 1)
-          "; then
-            echo "::error::pip-audit exited ${audit_status} and did not produce parseable JSON with"
-            echo "::error::a 'dependencies' key. Treating this as a real failure of the tool itself,"
-            echo "::error::not as 'vulnerabilities found'. Raw output:"
-            cat "$AUDIT_JSON_PATH" 2>/dev/null || echo "(no output file was written)"
-            exit 1
-          fi
-          echo "pip-audit exit code: ${audit_status} (0 = clean, 1 = vulnerabilities found;"
-          echo "scripts/pip_audit_ratchet.py below decides pass/fail against the baseline)"
+          audit_status=0
+          pip-audit --vulnerability-service osv --skip-editable --desc --format json > "$AUDIT_JSON_PATH" || audit_status=$?
+          echo "$audit_status" > "$AUDIT_STATUS_PATH"
 
       - name: Ratchet against the known-findings baseline
         # This is the step that can fail the job. See scripts/pip_audit_ratchet.py's docstring and
-        # .github/pip-audit-baseline.json for what "known" means and how it was measured.
+        # .github/pip-audit-baseline.json for what "known" means and how it was measured. It must be
+        # the final command of its step, unconditional, and without `continue-on-error`: all pinned
+        # by tests/test_security_workflow.py, which reads this job's executable steps rather than
+        # searching for the script's name. In GitHub Actions the script itself refuses to run
+        # without --inventory and --audit-status-file.
         env:
           AUDIT_JSON_PATH: ${{ runner.temp }}/pip-audit.json
-        run: python scripts/pip_audit_ratchet.py "$AUDIT_JSON_PATH"
+          AUDIT_INVENTORY_PATH: ${{ runner.temp }}/audit-inventory.json
+          AUDIT_STATUS_PATH: ${{ runner.temp }}/pip-audit.status
+        run: python scripts/pip_audit_ratchet.py "$AUDIT_JSON_PATH" --inventory "$AUDIT_INVENTORY_PATH" --audit-status-file "$AUDIT_STATUS_PATH"
 
       - name: Summarise
         if: always()
@@ -148,11 +142,11 @@ jobs:
         run: |
           echo "### pip-audit" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Per-advisory status is in the *Ratchet against the known-findings baseline* step" >> "$GITHUB_STEP_SUMMARY"
-          echo "above: BASELINE (known, accepted), STALE (was baseline, no longer found -- consider" >> "$GITHUB_STEP_SUMMARY"
-          echo "pruning), or NEW (fails the job). Add a reviewed, dated entry to" >> "$GITHUB_STEP_SUMMARY"
-          echo "\`.github/pip-audit-baseline.json\` to accept a new finding; do not re-add" >> "$GITHUB_STEP_SUMMARY"
-          echo "\`continue-on-error\` to make it go away." >> "$GITHUB_STEP_SUMMARY"
+          echo 'Per-advisory status is in the Ratchet step above: BASELINE (known, accepted),' >> "$GITHUB_STEP_SUMMARY"
+          echo 'STALE (was baseline, no longer found, consider pruning) or NEW (fails the job).' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Completeness lines: OMITTED / EXTRA / VERSION mean the audit did not cover the' >> "$GITHUB_STEP_SUMMARY"
+          echo 'installed environment. Add a reviewed, dated entry to .github/pip-audit-baseline.json' >> "$GITHUB_STEP_SUMMARY"
+          echo 'to accept a new finding; do not re-add continue-on-error to make it go away.' >> "$GITHUB_STEP_SUMMARY"
 
   # CodeQL going red is a finding, not an inconvenience, and nobody watches the Actions tab of a
   # paper companion between releases. `pip-audit` was report-only until 2026-08-27; it is now a
@@ -161,7 +155,7 @@ jobs:
   report-failure:
     name: announce a failed security lane
     needs: [codeql, dependency-audit]
-    if: failure() && github.event_name != 'pull_request'
+    if: always() && (failure() || cancelled()) && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -189,7 +183,9 @@ jobs:
   freshness-ping:
     name: report success to the freshness watch
     needs: [codeql, dependency-audit]
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

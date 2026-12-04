@@ -53,6 +53,11 @@ N_SPIN_SYSTEMS = 44  # in the 13 ROIs (structured_output/README.md)
 def _require_rois() -> None:
     if len(ROI_FILES) < 13:
         pytest.skip(f"expected 13 Zenodo roi_S*.npz in {ROI_DIR}, found {len(ROI_FILES)}")
+    from scripts.verify_model_lane import validate_roi_directory
+
+    # Names AND SHA256 content (tests/reference_outputs/roi_manifest.json). Raises, rather than
+    # skips, so a private export placed under an archived name cannot produce a passing run.
+    validate_roi_directory(ROI_DIR)
 
 
 @pytest.fixture(scope="module")
@@ -84,6 +89,8 @@ def gui_runs():
                 threshold=THRESHOLD,
             )
             runs[(path.stem, seed)] = (preds, labels)
+        counts = [len(runs[(path.stem, seed)][0]) for seed in SEEDS]
+        print(f"{path.name}: {len(labels)} labels, detections by seed={counts}", flush=True)
     return runs
 
 
@@ -142,3 +149,67 @@ def test_app_predict_table_is_the_decode_this_test_scores(gui_runs):
         assert shown == scored, f"{path.name}: the table is not the decode this file scores"
         n_rows += len(shown)
     assert n_rows >= 40, "every ROI came back empty; the comparison above proved nothing"
+
+
+def test_default_decode_does_not_regress_by_roi_or_proton_class(gui_runs: dict) -> None:
+    """A pooled score cannot compensate for worse detection on one archived ROI or class."""
+    import json
+
+    from scripts.roi_regression import regressions, snapshot_counts
+
+    path = REPO / "tests/reference_outputs/gui_roi_counts.json"
+    baseline = json.loads(path.read_text(encoding="utf-8"))
+    assert baseline["source_commit"] == "cdbbb8c667ced8eb1d7c547d4cdce93a14987af4"
+    assert len(gui_runs) == 65
+    assert not (failures := regressions(snapshot_counts(gui_runs), baseline["rois"])), failures
+    _numeric_acceptance(gui_runs, baseline)
+
+
+def _numeric_acceptance(gui_runs: dict, baseline: dict) -> None:
+    """Finite per-ROI errors always; numeric comparison and binding only against a real baseline.
+
+    No per-ROI error baseline is committed (it needs a real-model run), so the state printed here is
+    COUNT-ONLY until one is: this test must not be read as the full acceptance row. J applicability
+    comes from the LABELS, never from the predictions being judged.
+    """
+    import hashlib
+
+    from scripts.roi_regression import (
+        acceptance_state,
+        check_binding,
+        instrument_manifest,
+        provenance_report,
+        error_regressions,
+        error_stats,
+        expected_j_rois,
+        finite_error_failures,
+    )
+
+    rois = set(baseline["rois"])
+    j_rois = expected_j_rois(gui_runs)
+    stats = error_stats(gui_runs)
+    assert not (bad := finite_error_failures(stats, rois, j_rois)), bad
+    print("acceptance:", acceptance_state(baseline), flush=True)
+    if "errors" not in baseline:
+        return
+    digest = hashlib.sha256(Path(os.environ["MOLDETR_CHECKPOINT"]).read_bytes()).hexdigest()
+    manifest = REPO / "tests/reference_outputs/roi_manifest.json"
+    observed = {
+        "threshold": THRESHOLD,
+        "noise_seeds": list(SEEDS),
+        "checkpoint_sha256": digest,
+        "roi_manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+    }
+    current = instrument_manifest(REPO)
+    assert not (problems := check_binding(baseline, observed)), problems
+    print(
+        "provenance:",
+        provenance_report(baseline, {"instrument_fingerprint": current["fingerprint"]}),
+        flush=True,
+    )  # recorded, never used to relax or regenerate the reference
+    assert acceptance_state(baseline).startswith("NUMERIC-BOUND"), acceptance_state(baseline)
+    tol = float(baseline["error_tolerance_hz"])
+    worse = error_regressions(
+        stats, baseline["errors"], abs_tol_hz=tol, expected_rois=rois, j_applicable=j_rois
+    )
+    assert not worse, worse

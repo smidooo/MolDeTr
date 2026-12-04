@@ -16,7 +16,8 @@ re-proves the fix is present *at the pinned floor* and never opens these manifes
 the only thing that reads them.
 
 Kept deliberately free of `yaml` and of a bare `import tomllib`: PyYAML is not a dependency, and
-`tomllib` is 3.11+ while this package declares `requires-python = ">=3.10"` and CI runs a 3.10 leg.
+`tomllib` is 3.11+ and this package declares `requires-python = ">=3.11"`; the guard below only
+remains for a stray older interpreter.
 """
 
 from __future__ import annotations
@@ -155,3 +156,22 @@ def test_demo_manifest_covers_every_distribution_the_app_extra_names():
     declared = DEMO_REQUIREMENTS.read_text(encoding="utf-8")
     missing = [d for d in sorted(named) if not re.search(rf"^{d}\b", declared, re.M)]
     assert not missing, f"{DEMO_REQUIREMENTS.name} is missing {missing}"
+
+
+@pytest.mark.unit
+def test_space_pins_a_python_this_package_supports() -> None:
+    """The Hub's documented default Python is 3.10, which `requires-python = ">=3.11"` excludes.
+
+    Source: https://huggingface.co/docs/hub/spaces-config-reference (checked by the maintainer on
+    2026-11-09, not re-fetched here). Without `python_version` the Space would build on 3.10 and fail
+    to install the package, so the front-matter must name a supported minor explicitly.
+    """
+    front = SPACE_README.read_text(encoding="utf-8").split("---")[1]
+    match = re.search(r'^python_version:\s*"?(\d+\.\d+)"?\s*$', front, re.M)
+    assert match, "deploy/hf_space/README.md front-matter has no python_version (Hub default: 3.10)"
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    floor = re.search(r'^requires-python\s*=\s*">=\s*(\d+\.\d+)"', pyproject, re.M)
+    assert floor, "pyproject declares no requires-python floor"
+    chosen = tuple(int(p) for p in match.group(1).split("."))
+    assert chosen >= tuple(int(p) for p in floor.group(1).split("."))
+    assert match.group(1) in {"3.11", "3.12"}, "only interpreters the CI matrix runs may be pinned"

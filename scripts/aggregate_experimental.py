@@ -1,10 +1,10 @@
-"""Reproduce the paper's headline experimental error medians from committed data.
+"""Report experimental error statistics from the committed prediction/label pairs.
 
 Reads the Hungarian-matched prediction/label pairs in
-``structured_output/experimental_matched_pairs.json`` -- the exact intermediate the article's
-evaluation produced -- and reports median |dd| (Hz), median |dJ| (Hz), and proton-count accuracy,
-reproducing the article's headline numbers from committed data alone (no checkpoint, GPU, or raw
-spectra required).
+``structured_output/experimental_matched_pairs.json`` and reports median |dd| (Hz), median |dJ|
+(Hz), and proton-count accuracy,
+using committed data alone (no checkpoint, GPU, or raw spectra required). The committed shift
+median is 0.8986 Hz, versus 0.885 Hz in the article. Historical subset provenance is unresolved.
 
 Methodology mirrors the article's ``extract_predictions_and_targets``: chemical-shift error is
 converted to Hz via ``points_per_hz = 5.12``; coupling error pairs the first ``len(label)``
@@ -17,19 +17,20 @@ import argparse
 import json
 import statistics
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 POINTS_PER_HZ = 5.12
 
 
-def coupling_errors(pred_cc, label_cc) -> list[float]:
+def coupling_errors(pred_cc: Any, label_cc: Any) -> list[float]:
     """First ``len(label)`` predicted couplings, in order, vs the label couplings (no sort/filter)."""
     label = label_cc if isinstance(label_cc, list) else [label_cc]
     pred = pred_cc if isinstance(pred_cc, list) else [pred_cc]
     return [abs(p - t) for p, t in zip(pred[: len(label)], label)]
 
 
-def aggregate(matched_pairs: list) -> dict:
+def aggregate(matched_pairs: list[Any]) -> dict[str, Any]:
     dshift: list[float] = []
     dj: list[float] = []
     correct = 0
@@ -53,7 +54,9 @@ def aggregate(matched_pairs: list) -> dict:
     }
 
 
-def per_class_accuracy(matched_pairs: list, unmatched_labels: list | None = None) -> dict:
+def per_class_accuracy(
+    matched_pairs: list[Any], unmatched_labels: list[Any] | None = None
+) -> dict[Any, Any]:
     """Per label proton-count class: {class: (n_correct, n_total)}.
 
     A label that was not matched counts as a miss for its class (the model predicted "no spin"
@@ -61,8 +64,8 @@ def per_class_accuracy(matched_pairs: list, unmatched_labels: list | None = None
     """
     from collections import defaultdict
 
-    total: dict = defaultdict(int)
-    correct: dict = defaultdict(int)
+    total: dict[Any, int] = defaultdict(int)
+    correct: dict[Any, int] = defaultdict(int)
     for pred, label in matched_pairs:
         c = label.get("proton_count")
         if c is None:
@@ -76,8 +79,8 @@ def per_class_accuracy(matched_pairs: list, unmatched_labels: list | None = None
     return {c: (correct[c], total[c]) for c in sorted(total)}
 
 
-def regression_stats(matched_pairs: list) -> dict:
-    """MAE (Hz) and R² for chemical shift and coupling from the matched pairs — the paper's Table 1(d).
+def regression_stats(matched_pairs: list[Any]) -> dict[str, Any]:
+    """MAE (Hz) and R² for chemical shift and coupling from the supplied matched pairs.
     R² is scale-invariant, so shift is evaluated in Hz (points / POINTS_PER_HZ)."""
     ds_p: list[float] = []
     ds_l: list[float] = []
@@ -115,7 +118,7 @@ def regression_stats(matched_pairs: list) -> dict:
     }
 
 
-def main() -> None:
+def _parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         description="Reproduce the experimental error medians from committed matched pairs."
     )
@@ -131,7 +134,115 @@ def main() -> None:
         help="total model queries across the test set (for the DETR-style overall accuracy)",
     )
     ap.add_argument("--json", type=Path, default=None, help="also write metrics as JSON")
-    args = ap.parse_args()
+    return ap.parse_args()
+
+
+def _subset_stats(pairs: list[Any]) -> dict[str, Any]:
+    return {
+        **aggregate(pairs),
+        **regression_stats(pairs),
+        "n_shift_observations": sum(
+            "chemical_shift_in_points" in p and "chemical_shift_in_points" in lab
+            for p, lab in pairs
+        ),
+    }
+
+
+def _print_subsets(subsets: dict[str, Any]) -> None:
+    for title, key in (
+        ("All matched pairs", "all_matched_pairs"),
+        ("Correct proton class pairs", "correct_proton_class_pairs"),
+    ):
+        stats = subsets[key]
+        print(
+            f"{title}: n={stats['n_pairs']} | shift observations={stats['n_shift_observations']}"
+            f" | coupling observations={stats['n_couplings']}"
+        )
+        print(f"  MAE |dd| = {stats['mae_dshift_hz']:.3f} Hz, R^2 = {stats['r2_dshift']:.3f}")
+        print(f"  MAE |dJ| = {stats['mae_dJ_hz']:.3f} Hz, R^2 = {stats['r2_dJ']:.3f}")
+    print("Article Table 1(d): shift MAE 1.368 Hz, J MAE 0.470 Hz; subset provenance unresolved.")
+    print("Committed shift median 0.8986 Hz versus article 0.885 Hz; provenance unresolved.")
+
+
+def _check_total_queries(total: int, pairs: int, false_pos: int, missed: int) -> None:
+    """Reject counts under which the empty-slot arithmetic below would be impossible."""
+    occupied = pairs + false_pos + missed
+    if total <= 0 or total < occupied:
+        raise SystemExit(
+            f"--total-queries {total} is impossible: {pairs} matched pairs, {false_pos} unmatched "
+            f"predictions and {missed} unmatched labels already occupy {occupied} queries, so it "
+            f"must be a positive integer of at least {occupied}"
+        )
+
+
+def _denominators(correct: int, n_pairs: int, fp: int, missed: int, total: int) -> dict[str, Any]:
+    empty = total - n_pairs - fp - missed
+    scope = {
+        "matched_pairs": "proton class correct, over the matched prediction/label pairs",
+        "real_labels": "proton class correct, over real labels (matched pairs plus unmatched labels)",
+        "all_queries": (
+            "matched-correct plus correctly empty queries over ALL queries; the total is supplied "
+            "by the caller (--total-queries) and is not read from the data"
+        ),
+    }
+    rows = {
+        "matched_pairs": (correct, n_pairs),
+        "real_labels": (correct, n_pairs + missed),
+        "all_queries": (correct + empty, total),
+    }
+    out: dict[str, Any] = {
+        key: {"numerator": n, "denominator": d, "accuracy": n / d, "scope": scope[key]}
+        for key, (n, d) in rows.items()
+    }
+    out["all_queries"]["correct_empty_queries"] = empty
+    out["unmatched_predictions"] = fp
+    out["unmatched_labels"] = missed
+    return out
+
+
+def _report(
+    data: dict[str, Any] | list[Any], pairs: list[Any], total_queries: int
+) -> dict[str, Any]:
+    result = aggregate(pairs)
+    matched_correct = round(result["proton_count_accuracy"] * result["n_pairs"])
+    unmatched_pred = data.get("unmatched_predictions_total", []) if isinstance(data, dict) else []
+    unmatched_label = data.get("unmatched_labels_total", []) if isinstance(data, dict) else []
+    _check_total_queries(total_queries, len(pairs), len(unmatched_pred), len(unmatched_label))
+    no_spin_correct = total_queries - len(pairs) - len(unmatched_pred) - len(unmatched_label)
+    overall_acc = (matched_correct + no_spin_correct) / total_queries
+    print(f"Matched spin-system pairs: {result['n_pairs']} | couplings: {result['n_couplings']}")
+    print(f"  median |dd| = {result['median_abs_dshift_hz']:.2f} Hz   (article text 0.885 Hz)")
+    print(f"  median |dJ| = {result['median_abs_dJ_hz']:.2f} Hz   (paper 0.20 Hz)")
+    print(f"  proton-count accuracy (overall) = {100 * overall_acc:.1f} %   (paper 93.5 %)")
+    print(f"  proton-count accuracy (matched) = {100 * result['proton_count_accuracy']:.1f} %")
+    print(
+        f"    matched: {matched_correct}/{len(pairs)} | real labels: "
+        f"{matched_correct}/{len(pairs) + len(unmatched_label)} | "
+        f"all queries including empty: {matched_correct + no_spin_correct}/{total_queries}"
+    )
+    for cls, (cor, tot) in per_class_accuracy(pairs, unmatched_label).items():
+        print(f"    {cls}H proton-count accuracy = {100 * cor / tot:.1f} %  ({cor}/{tot})")
+    subsets = {
+        "all_matched_pairs": _subset_stats(pairs),
+        "correct_proton_class_pairs": _subset_stats(
+            [(p, lab) for p, lab in pairs if p.get("proton_count") == lab.get("proton_count")]
+        ),
+    }
+    _print_subsets(subsets)
+    return {
+        "median_abs_dshift_hz": result["median_abs_dshift_hz"],
+        "median_abs_dJ_hz": result["median_abs_dJ_hz"],
+        "proton_count_overall": overall_acc,
+        "proton_count_matched": result["proton_count_accuracy"],
+        "subsets": subsets,
+        "denominators": _denominators(
+            matched_correct, len(pairs), len(unmatched_pred), len(unmatched_label), total_queries
+        ),
+    }
+
+
+def main() -> None:
+    args = _parse_args()
     if not args.matched_pairs.exists():
         raise SystemExit(
             f"Matched-pairs file not found: {args.matched_pairs}\n"
@@ -140,45 +251,12 @@ def main() -> None:
         )
     data = json.loads(args.matched_pairs.read_text(encoding="utf-8"))
     pairs = data["matched_pairs_total"] if isinstance(data, dict) else data
-    result = aggregate(pairs)
-
-    # Overall (DETR-style) accuracy: matched-correct + correctly-predicted empty ("no spin")
-    # queries, over all queries -- the article's headline proton-count accuracy.
-    matched_correct = round(result["proton_count_accuracy"] * result["n_pairs"])
-    n_unmatched_pred = (
-        len(data.get("unmatched_predictions_total", [])) if isinstance(data, dict) else 0
-    )
-    n_unmatched_label = len(data.get("unmatched_labels_total", [])) if isinstance(data, dict) else 0
-    no_spin_correct = args.total_queries - result["n_pairs"] - n_unmatched_pred - n_unmatched_label
-    overall_acc = (matched_correct + no_spin_correct) / args.total_queries
-
-    print(f"Matched spin-system pairs: {result['n_pairs']} | couplings: {result['n_couplings']}")
-    print(f"  median |dd| = {result['median_abs_dshift_hz']:.2f} Hz   (paper 0.89 Hz)")
-    print(f"  median |dJ| = {result['median_abs_dJ_hz']:.2f} Hz   (paper 0.20 Hz)")
-    print(f"  proton-count accuracy (overall) = {100 * overall_acc:.1f} %   (paper 93.5 %)")
-    print(f"  proton-count accuracy (matched) = {100 * result['proton_count_accuracy']:.1f} %")
-    unmatched_labels = data.get("unmatched_labels_total") if isinstance(data, dict) else None
-    for cls, (cor, tot) in per_class_accuracy(pairs, unmatched_labels).items():
-        print(f"    {cls}H proton-count accuracy = {100 * cor / tot:.1f} %  ({cor}/{tot})")
-    reg = regression_stats(pairs)
-    print(
-        f"  MAE |dd| = {reg['mae_dshift_hz']:.3f} Hz, R^2 = {reg['r2_dshift']:.3f}   (paper 1.368 Hz, 0.999)"
-    )
-    print(
-        f"  MAE |dJ| = {reg['mae_dJ_hz']:.3f} Hz, R^2 = {reg['r2_dJ']:.3f}   (paper 0.470 Hz, 0.936)"
-    )
+    metrics = _report(data, pairs, args.total_queries)
     if args.json:
         args.json.write_text(
-            json.dumps(
-                {
-                    "median_abs_dshift_hz": result["median_abs_dshift_hz"],
-                    "median_abs_dJ_hz": result["median_abs_dJ_hz"],
-                    "proton_count_overall": overall_acc,
-                    "proton_count_matched": result["proton_count_accuracy"],
-                },
-                indent=2,
-            ),
+            json.dumps(metrics, indent=2),
             encoding="utf-8",
+            newline="\n",
         )
         print(f"  wrote metrics to {args.json}")
 

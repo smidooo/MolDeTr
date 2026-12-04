@@ -6,9 +6,9 @@ predictions: proton count, chemical shift, coupling constants, and line width.
 
 Coupling note: the four "coupling" regression slots are a permutation-invariant embedding
 ``[sum, min, max, std]`` of the multiplet's couplings (see
-:mod:`moldetr.dataloader.normalization`), not four independent constants. The paper-exact
-``structured_output`` decode inverts the full embedding; this live-demo decode reports only the
-single quantity the paper emphasizes as most reliable — the largest coupling, ``max(J)``.
+:mod:`moldetr.dataloader.normalization`), not four independent constants. The committed benchmark
+contains already decoded coupling values. This live decode reports the largest coupling, max(J).
+Agreement on single-coupling labels does not establish full-set recovery.
 """
 
 from __future__ import annotations
