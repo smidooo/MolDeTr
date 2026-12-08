@@ -329,7 +329,10 @@ def _spec_report(file, points_per_hz) -> str:
     if n == INPUT_LENGTH and is_finite:
         centered = np.abs(real_arr - float(np.median(real_arr)))
         peak = float(np.max(centered))
-        if peak > 0 and max(float(np.max(centered[:300])), float(np.max(centered[-300:]))) > 0.10 * peak:
+        if (
+            peak > 0
+            and max(float(np.max(centered[:300])), float(np.max(centered[-300:]))) > 0.10 * peak
+        ):
             edge_line = "\n- Edge margin: ⚠ signal within 300 points of window edge; consider splitting/zero-padding"
     return (
         "**Input check**\n"

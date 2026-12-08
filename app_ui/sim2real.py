@@ -37,7 +37,7 @@ _ZENODO_S8_PATH = _REPO_ROOT / "examples" / "roi_S8_example.npz"
 
 ENCODING_EXPLAINER_MD = f"""### Why This Tab Exists & How MolDeTr Reads a 1H NMR Spectrum
 
-MolDeTr was trained purely on simulated 1D 1H NMR spectra, so real experimental spectra can fail whenever their formatting or physical artifacts differ from the training pipeline. To diagnose that simulation-to-real-world ("Sim2Real") gap systematically, we took the cached MolDeTr checkpoint and ran a **37-condition stress test** across two experimental datasets: **{ABLATION_META['n_zenodo_rois']} public Zenodo benchmark Regions of Interest (ROIs)** containing 44 ground-truth multiplets (clean high-field experimental spectra published with the paper), and **{ABLATION_META['n_raghisa_arrays']} experimental collaborator ROIs from Raghisa** containing 12 multiplets (400 MHz spectra of ethanol, ethyl acetate, 2-bromoethanol, 2-iodopropane, and 2-butanone that initially produced poor predictions).
+MolDeTr was trained purely on simulated 1D 1H NMR spectra, so real experimental spectra can fail whenever their formatting or physical artifacts differ from the training pipeline. To diagnose that simulation-to-real-world ("Sim2Real") gap systematically, we took the cached MolDeTr checkpoint and ran a **37-condition stress test** across two experimental datasets: **{ABLATION_META["n_zenodo_rois"]} public Zenodo benchmark Regions of Interest (ROIs)** containing 44 ground-truth multiplets (clean high-field experimental spectra published with the paper), and **{ABLATION_META["n_raghisa_arrays"]} experimental collaborator ROIs from Raghisa** containing 12 multiplets (400 MHz spectra of ethanol, ethyl acetate, 2-bromoethanol, 2-iodopropane, and 2-butanone that initially produced poor predictions).
 
 Understanding why specific experimental artifacts break MolDeTr starts with how the neural network actually sees a spectrum:
 
@@ -217,14 +217,8 @@ def sensitivity_figure() -> go.Figure:
     labels = [r.get("label", r["condition"]) for r in items]
     z_accs = [r["z_h_acc"] for r in items]
     r_accs = [r["r_h_acc"] for r in items]
-    colors = [
-        TEAL if a >= 85.0 else (ORANGE if a >= 65.0 else BRICK)
-        for a in z_accs
-    ]
-    patterns = [
-        "" if a >= 85.0 else ("/" if a >= 65.0 else "x")
-        for a in z_accs
-    ]
+    colors = [TEAL if a >= 85.0 else (ORANGE if a >= 65.0 else BRICK) for a in z_accs]
+    patterns = ["" if a >= 85.0 else ("/" if a >= 65.0 else "x") for a in z_accs]
     hover = [
         f"<b>{r.get('label', r['condition'])}</b><br>"
         f"Family: {r.get('family_label', r['factor'])}<br>"
@@ -243,17 +237,16 @@ def sensitivity_figure() -> go.Figure:
             marker={"color": colors, "pattern": {"shape": patterns, "solidity": 0.75}},
             hovertext=hover,
             hoverinfo="text",
-            text=[
-                f"{a:.1f}% ({r['z_fp']} FP)"
-                for a, r in zip(z_accs, items)
-            ],
+            text=[f"{a:.1f}% ({r['z_fp']} FP)" for a, r in zip(z_accs, items)],
             textposition="outside",
         )
     )
     # Offset text label past diamond when Raghisa diamond sits just right of the bar
     fig.update_traces(
         text=[
-            f"  {a:.1f}% ({r['z_fp']} FP)" if (r["r_h_acc"] > a and r["r_h_acc"] - a < 10) else f"{a:.1f}% ({r['z_fp']} FP)"
+            f"  {a:.1f}% ({r['z_fp']} FP)"
+            if (r["r_h_acc"] > a and r["r_h_acc"] - a < 10)
+            else f"{a:.1f}% ({r['z_fp']} FP)"
             for a, r in zip(z_accs, items)
         ],
         selector={"type": "bar"},
@@ -264,12 +257,19 @@ def sensitivity_figure() -> go.Figure:
             x=r_accs,
             y=labels,
             mode="markers",
-            marker={"color": NAVY, "symbol": "diamond", "size": 9, "line": {"color": "white", "width": 1}},
+            marker={
+                "color": NAVY,
+                "symbol": "diamond",
+                "size": 9,
+                "line": {"color": "white", "width": 1},
+            },
             hovertext=hover,
             hoverinfo="text",
         )
     )
-    fig.add_vline(x=90.9, line_dash="dash", line_color=MUTE, annotation_text="Zenodo Baseline 90.9%")
+    fig.add_vline(
+        x=90.9, line_dash="dash", line_color=MUTE, annotation_text="Zenodo Baseline 90.9%"
+    )
     layout = _base_layout(
         "Sim2Real Sensitivity: Zenodo (Bars) vs. Raghisa (Diamonds) Proton-Count Accuracy",
         height=540,
@@ -495,7 +495,9 @@ def factor_illustration_figure(choice: str) -> go.Figure:
         row=2,
         col=1,
     )
-    fig.update_yaxes(title_text="Norm.", gridcolor=GRID, linecolor=SPINE, range=[-0.08, 1.22], row=1, col=1)
+    fig.update_yaxes(
+        title_text="Norm.", gridcolor=GRID, linecolor=SPINE, range=[-0.08, 1.22], row=1, col=1
+    )
     fig.update_yaxes(title_text="Norm.", gridcolor=GRID, linecolor=SPINE, row=2, col=1)
 
     if note:
