@@ -190,6 +190,31 @@ def test_pin_gate_state_is_explicit() -> None:
 
 
 @pytest.mark.unit
+def test_ci_unit_jobs_fetch_full_history_for_pin_check() -> None:
+    """Every CI job running the unit tier must fetch full git history for `git show <pin>:...`."""
+    ci_text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    jobs_section = ci_text.split("\njobs:\n", 1)[1]
+    job_blocks = re.split(r"\n(?=  [a-zA-Z0-9_-]+:\n)", jobs_section)
+    unit_jobs = [
+        block
+        for block in job_blocks
+        if "not model and not e2e and not browser and not network" in block
+    ]
+    assert len(unit_jobs) >= 3, f"expected at least 3 unit-tier CI jobs, found {len(unit_jobs)}"
+    missing = [
+        block.lstrip().splitlines()[0].rstrip(":")
+        for block in unit_jobs
+        if not re.search(
+            r"uses:\s*actions/checkout@v\d+\s*\n\s+with:\s*\n\s+fetch-depth:\s*0\b", block
+        )
+    ]
+    assert not missing, (
+        f"CI unit jobs {missing} use shallow checkout (default fetch-depth: 1), "
+        "which breaks `test_pin_gate_state_is_explicit` when SOURCE_REVISION is an ancestor commit"
+    )
+
+
+@pytest.mark.unit
 def test_the_demo_creates_no_public_link_by_default_and_is_stoppable() -> None:
     launch = next(c for c in _code(_load(NAMES[0])) if "start_demo(" in c)
     assert "SHARE_PUBLIC_LINK = False" in launch and 'PUBLIC_LINK_APPROVAL = ""' in launch
