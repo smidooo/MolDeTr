@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 SUPPORTED_PYTHON = (3, 12, 13)
+SUPPORTED_PYTHONS = ((3, 12, 13), (3, 13, 18))
 SUPPORTED_RUNTIME = "CPU 2026.07"
 OWNER_MARK = ".moldetr-colab-owner"
 OWNER_TEXT = "moldetr colab_setup work directory\n"
@@ -125,18 +126,18 @@ BUNDLED_EXAMPLES = {
 
 
 def check_interpreter(version: tuple[int, int, int] | None = None) -> None:
-    """Refuse any base interpreter but the supported one. Python is observed; the image is not."""
+    """Refuse any base interpreter but the supported ones. Python is observed; the image is not."""
     found = tuple(version or sys.version_info[:3])
-    if found == SUPPORTED_PYTHON:
+    if found in SUPPORTED_PYTHONS:
         return
-    want = ".".join(map(str, SUPPORTED_PYTHON))
+    want = " or ".join(".".join(map(str, v)) for v in SUPPORTED_PYTHONS)
     raise SetupError(
-        f"This notebook is supported only on the Colab {SUPPORTED_RUNTIME} runtime, which runs "
-        f"Python {want}; this session runs Python {'.'.join(map(str, found))}. In Colab open the "
+        f"This notebook is supported only on the Colab {SUPPORTED_RUNTIME} or current CPU runtime "
+        f"(Python {want}); this session runs Python {'.'.join(map(str, found))}. In Colab open the "
         "Runtime menu, choose Change runtime type, select the CPU hardware accelerator and the "
-        "2026.07 runtime version, then disconnect and delete the runtime and run all cells again. "
-        "Menu wording can differ between Colab releases, so this version check, not the menu path, "
-        "is what decides."
+        "2026.07 or current Python 3.13.18 runtime version, then disconnect and delete the runtime "
+        "and run all cells again. Menu wording can differ between Colab releases, so this version "
+        "check, not the menu path, is what decides."
     )
 
 

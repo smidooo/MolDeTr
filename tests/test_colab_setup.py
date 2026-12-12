@@ -69,17 +69,21 @@ def no_deletion(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.unit
-def test_the_supported_interpreter_is_accepted() -> None:
-    cs.check_interpreter((3, 12, 13))
+@pytest.mark.parametrize("version", [(3, 12, 13), (3, 13, 18)])
+def test_the_supported_interpreter_is_accepted(version: tuple[int, int, int]) -> None:
+    cs.check_interpreter(version)
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("version", [(3, 12, 12), (3, 12, 14), (3, 11, 9), (3, 13, 0), (3, 10, 8)])
+@pytest.mark.parametrize(
+    "version",
+    [(3, 12, 12), (3, 12, 14), (3, 11, 9), (3, 13, 0), (3, 13, 17), (3, 13, 19), (3, 10, 8)],
+)
 def test_any_other_interpreter_is_refused_with_runtime_instructions(version) -> None:
     with pytest.raises(cs.SetupError) as info:
         cs.check_interpreter(version)
     text = str(info.value)
-    assert "3.12.13" in text and "2026.07" in text and "CPU" in text
+    assert "3.12.13" in text and "3.13.18" in text and "2026.07" in text and "CPU" in text
     assert "Runtime" in text and "Change runtime type" in text
 
 
