@@ -97,8 +97,8 @@ def violations(nb: dict) -> list[str]:
     if any(c["outputs"] or c["execution_count"] is not None for c in cells):
         found.append("stored outputs or execution counts")
     pin = _pin_cell(nb)
-    if "(3, 12, 13)" not in pin or "sys.version_info[:3] !=" not in pin:
-        found.append("no exact 3.12.13 interpreter check in the pin cell")
+    if "((3, 12, 13), (3, 13, 18))" not in pin or "sys.version_info[:3] not in" not in pin:
+        found.append("no exact 3.12.13 / 3.13.18 interpreter check in the pin cell")
     if not PIN_RE.search(pin) or "[0-9a-f]{40}" not in pin:
         found.append("pin cell does not demand a 40-hex revision")
     first_clone = next((i for i, c in enumerate(code) if '"clone"' in c), None)
@@ -140,7 +140,14 @@ def violations(nb: dict) -> list[str]:
     if "start_demo(" in text and not ("demo.lines()" in text and "demo.stop()" in text):
         found.append("the demo has no foreground monitor and stop operation")
     md = _markdown(nb)
-    for needed in ("Change runtime type", "CPU", "2026.07", "3.12.13", "never mounts Google Drive"):
+    for needed in (
+        "Change runtime type",
+        "CPU",
+        "2026.07",
+        "3.12.13",
+        "3.13.18",
+        "never mounts Google Drive",
+    ):
         if needed not in md:
             found.append(f"runtime instructions miss {needed!r}")
     return found
@@ -250,7 +257,7 @@ def _mutate(nb: dict, old: str, new: str) -> dict:
 
 
 MUTANTS = {
-    "interpreter check removed": ("(3, 12, 13)", "(3, 12)"),
+    "interpreter check removed": ("((3, 12, 13), (3, 13, 18))", "((3, 12),)"),
     "branch accepted": ('re.fullmatch(r"[0-9a-f]{40}", SOURCE_REVISION)', "SOURCE_REVISION"),
     "unpinned checkout": ('"checkout", "-q", SOURCE_REVISION', '"checkout", "-q", "main"'),
     "shallow floating clone": ('"clone", "-q",', '"clone", "-q", "--depth", "1",'),
@@ -480,8 +487,8 @@ def _substitute_pin(cell: str, pin: str) -> str:
 def _on_this_python(cell: str) -> str:
     import sys
 
-    assert cell.count("(3, 12, 13)") == 1, "the interpreter tuple anchor changed"
-    return cell.replace("(3, 12, 13)", repr(tuple(sys.version_info[:3])))
+    assert cell.count("((3, 12, 13), (3, 13, 18))") == 1, "the interpreter tuple anchor changed"
+    return cell.replace("((3, 12, 13), (3, 13, 18))", repr((tuple(sys.version_info[:3]),)))
 
 
 def _assert_stops_before_git(cell: str, pin: str, monkeypatch: pytest.MonkeyPatch) -> None:
