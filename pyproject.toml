@@ -58,6 +58,10 @@ model = [
     # callers are scripts/evaluate_synthetic.py and scripts/train.py, neither of which runs in CI --
     # so a regression on that path would be invisible until someone ran the script by hand.
     "fastai>=2.7,<2.9",
+    # Measured from wheel source 2026-12-14: fastdownload 0.0.9 introduced an unguarded top-level
+    # `import hashlib, fcntl` (`fastdownload/core.py:10`), crashing `import fastai` on Windows
+    # (`ModuleNotFoundError: No module named 'fcntl'`), whereas 0.0.8 guarded it with try/except.
+    "fastdownload!=0.0.9; sys_platform == 'win32'",
 ]
 # Extra deps used only by the evaluation / plotting scripts in scripts/.
 eval = [
