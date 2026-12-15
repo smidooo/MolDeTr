@@ -804,9 +804,17 @@ class DemoProcess:
     """
 
     def __init__(
-        self, proc: Any, pgid: int | None = None, killpg: Callable[[int, int], Any] = os.killpg
+        self,
+        proc: Any,
+        pgid: int | None = None,
+        killpg: Callable[[int, int], Any] | None = None,
     ) -> None:
-        self.proc, self.pgid, self._killpg, self._done = proc, pgid, killpg, False
+        self.proc = proc
+        self.pgid = pgid
+        self._killpg: Callable[[int, int], Any] = (
+            killpg if killpg is not None else getattr(os, "killpg", os.kill)
+        )
+        self._done = False
 
     def lines(self) -> Iterator[str]:
         for line in self.proc.stdout:
@@ -879,7 +887,7 @@ class DemoProcess:
             return
         self._signal(kp, signal.SIGTERM)
         if not (self._wait_parent(timeout) and self._wait_gone(kp, sleep, timeout, tick)):
-            self._signal(kp, signal.SIGKILL)
+            self._signal(kp, getattr(signal, "SIGKILL", 9))
             self._wait_parent(timeout)
             if not self._wait_gone(kp, sleep, timeout, tick):
                 raise SetupError(

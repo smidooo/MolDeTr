@@ -17,6 +17,8 @@ import io
 import os
 import re
 import signal
+
+_SIGKILL = getattr(signal, "SIGKILL", 9)
 import subprocess
 import zipfile
 from pathlib import Path
@@ -810,7 +812,7 @@ class FakeGroup:
             if not (self.parent_alive or self.tunnel_alive):
                 raise ProcessLookupError
             return
-        if sig == signal.SIGKILL:
+        if sig == _SIGKILL:
             self.parent_alive = self.tunnel_alive = False
         elif sig == signal.SIGTERM:
             if not self.ignores:
@@ -865,7 +867,7 @@ def test_the_owned_demo_is_monitored_in_the_foreground_and_stopped_by_group() ->
     demo = cs.DemoProcess(group, pgid=group.pid)
     assert list(demo.lines()) == ["Running on local URL", "closing"]
     demo.stop(0.3, killpg=group.killpg, sleep=lambda _s: None)
-    assert signal.SIGTERM in group.signals and signal.SIGKILL not in group.signals
+    assert signal.SIGTERM in group.signals and _SIGKILL not in group.signals
     assert not demo.running()
     n = len(group.signals)
     demo.stop(0.3, killpg=group.killpg, sleep=lambda _s: None)
@@ -876,21 +878,21 @@ def test_the_owned_demo_is_monitored_in_the_foreground_and_stopped_by_group() ->
 def test_a_tunnel_child_that_outlives_the_parent_is_cleaned_up_with_its_own_group_only() -> None:
     group = FakeGroup(tunnel_survives_term=True)
     _stop(group)
-    assert signal.SIGKILL in group.signals and not group.tunnel_alive
+    assert _SIGKILL in group.signals and not group.tunnel_alive
 
 
 @pytest.mark.unit
 def test_a_tunnel_left_behind_by_an_already_exited_parent_is_still_cleaned_up() -> None:
     group = FakeGroup(parent_already_gone=True, tunnel_survives_term=True)
     _stop(group)
-    assert not group.tunnel_alive and signal.SIGKILL in group.signals
+    assert not group.tunnel_alive and _SIGKILL in group.signals
 
 
 @pytest.mark.unit
 def test_a_parent_that_ignores_sigterm_is_killed_after_the_bounded_wait() -> None:
     group = FakeGroup(parent_ignores_term=True)
     _stop(group)
-    assert group.signals[0] == signal.SIGTERM and signal.SIGKILL in group.signals
+    assert group.signals[0] == signal.SIGTERM and _SIGKILL in group.signals
     assert not group.parent_alive
 
 
@@ -899,7 +901,7 @@ def test_an_empty_group_is_not_an_error_and_no_other_group_is_ever_signalled() -
     group = FakeGroup(parent_already_gone=True)
     group.tunnel_alive = False
     _stop(group)  # killpg asserts the pgid on every call
-    assert signal.SIGKILL not in group.signals
+    assert _SIGKILL not in group.signals
 
 
 @pytest.mark.unit
@@ -1055,7 +1057,7 @@ class SlowGroup(FakeGroup):
     def killpg(self, pgid: int, sig: int) -> None:
         assert pgid == self.pid, f"signalled an unknown group {pgid}"
         self.signals.append(sig)
-        if sig == signal.SIGKILL:
+        if sig == _SIGKILL:
             self.killed = True  # nothing disappears yet
         elif sig == signal.SIGTERM:
             self.parent_alive = self.parent_alive and self.ignores
@@ -1079,7 +1081,7 @@ def test_stop_waits_for_a_delayed_sigkill_and_only_then_reports_stopped() -> Non
     demo = _demo(group)
     assert demo.running()
     demo.stop(1.0, killpg=group.killpg, sleep=lambda _s: None)
-    assert signal.SIGKILL in group.signals and group.polls_after_kill > 3
+    assert _SIGKILL in group.signals and group.polls_after_kill > 3
     assert not demo.running(), "stopped is reported only after the group was observed gone"
 
 
@@ -1109,7 +1111,5 @@ def test_a_parent_exit_alone_never_completes_the_stop() -> None:
     group = SlowGroup(tunnel_survives_term=True, kill_polls=1)
     demo = _demo(group)
     demo.stop(1.0, killpg=group.killpg, sleep=lambda _s: None)
-    assert signal.SIGKILL in group.signals, (
-        "the surviving tunnel had to be killed, not assumed gone"
-    )
+    assert _SIGKILL in group.signals, "the surviving tunnel had to be killed, not assumed gone"
     assert not group.tunnel_alive and not demo.running()
