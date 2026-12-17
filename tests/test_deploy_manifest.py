@@ -61,13 +61,20 @@ def _environment_dependencies() -> list[str]:
     become part of the specifier.
     """
     lines = ENVIRONMENT_YML.read_text(encoding="utf-8").splitlines()
-    entries = [re.sub(r"^\s*-\s*", "", line) for line in lines if re.match(r"^\s*-\s", line)]
+    in_deps = False
+    entries: list[str] = []
+    for line in lines:
+        if re.match(r"^dependencies:\s*$", line):
+            in_deps = True
+            continue
+        if in_deps and re.match(r"^\s*-\s", line):
+            entries.append(re.sub(r"^\s*-\s*", "", line))
     return [re.sub(r"\s*#.*$", "", entry).strip() for entry in entries]
 
 
 def _requirement(specs: list[str], distribution: str) -> str:
     """The one requirement string for `distribution`, e.g. `gradio>=6.21,<7`."""
-    matches = [s for s in specs if re.match(rf"^{distribution}\b", s.strip())]
+    matches = [s for s in specs if re.match(rf"^{distribution}(?:[<>=!~;\[\s]|$)", s.strip())]
     assert len(matches) == 1, f"expected exactly one {distribution} requirement, got {matches}"
     return matches[0].strip()
 
@@ -138,6 +145,37 @@ def test_runtime_manifests_declare_the_same_fastai_requirement_as_the_model_extr
     declared = _requirement(read_specs(), "fastai")
     assert declared == packaged, (
         f"{manifest.name} declares {declared!r} but pyproject's model extra declares {packaged!r}"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("manifest", "read_specs", "dist_name"),
+    [
+        (
+            DEMO_REQUIREMENTS,
+            lambda: DEMO_REQUIREMENTS.read_text(encoding="utf-8").splitlines(),
+            "torch",
+        ),
+        (ENVIRONMENT_YML, _environment_dependencies, "pytorch"),
+    ],
+    ids=["requirements-demo", "environment-yml"],
+)
+def test_runtime_manifests_declare_the_same_torch_requirement_as_the_model_extra(
+    manifest, read_specs, dist_name
+):
+    """Both runtime manifests must carry the same torch ceiling as pyproject's model extra.
+
+    torch 2.16.0 removed `torch.jit.script`, which fastai 2.8.12 imports unconditionally at
+    module load (`fastai/layers.py:552`). Keeping `torch>=1.13,<2.16` aligned across
+    `pyproject.toml`, `deploy/requirements-demo.txt`, and `environment.yml` prevents Colab and
+    conda installs from drifting past the working torch ceiling.
+    """
+    packaged = _requirement(_model_extra(), "torch").removeprefix("torch")
+    declared = _requirement(read_specs(), dist_name).removeprefix(dist_name)
+    assert declared == packaged, (
+        f"{manifest.name} declares {dist_name}{declared!r} but pyproject's model extra "
+        f"declares torch{packaged!r}"
     )
 
 

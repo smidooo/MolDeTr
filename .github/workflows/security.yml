@@ -63,7 +63,7 @@ jobs:
         # documented install pulls more than was scanned.
         run: |
           python -m pip install --upgrade pip "setuptools>=84.1.0" pip-audit
-          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch>=1.13,<2.16" torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev,app,eval,browser]"
       - name: Record the installed-distribution inventory
         # Taken from the exact environment that is about to be audited: same interpreter, after the

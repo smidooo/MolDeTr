@@ -45,7 +45,11 @@ dependencies = [
 # NumPy/SciPy and deliberately does NOT, so downstream simulation code can install this package
 # without pulling several hundred megabytes it will never call. Asserted in tests/test_public_api.py.
 model = [
-    "torch>=1.13",
+    # Ceiling is <2.16 (measured 2026-12-17 in CI run 50008956214): torch 2.16.0 removed
+    # `torch.jit.script`, which fastai 2.8.12 imports unconditionally at module load
+    # (`fastai/layers.py:552`: `from torch.jit import script`), breaking `import fastai`
+    # across Ubuntu, macOS, and Windows.
+    "torch>=1.13,<2.16",
     # Ceiling is <2.9, and the `L.starmap` note this line used to carry named the wrong pair.
     # Measured from wheel source 2026-08-10: fastai 2.7.19 is the version that CALLS it --
     # `Optimizer.set_hypers` is `L(kwargs.items()).starmap(self.set_hyper)` (optimizer.py:46),

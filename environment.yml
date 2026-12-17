@@ -17,7 +17,7 @@ channels:
   - conda-forge
 dependencies:
   - python=3.11
-  - pytorch>=1.13
+  - pytorch>=1.13,<2.16      # ceiling mirrors pyproject's model extra; torch 2.16 removed torch.jit.script
   - pytorch-cuda=11.7        # remove this line for a CPU-only install
   - fastai>=2.7,<2.9        # ceiling mirrors pyproject's model extra; see the L.starmap note there
   - hydra-core>=1.2
