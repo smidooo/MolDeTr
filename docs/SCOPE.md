@@ -25,12 +25,15 @@ The README carries a short summary; the detail lives here.
 - **Largely field-agnostic**: because it works in Hz (resample to 5.12 points/Hz), performance does not
   depend on the base frequency. Tested on real **80–600 MHz** spectra (and simulated down to ~5 MHz).
 - **Proton-count classes 1, 2, 3, 4, 6.**
-- Experimental medians (reproduced from the committed matched pairs): chemical-shift median absolute
+- Experimental medians (computed from the committed matched pairs): chemical-shift median absolute
   error (MedAE) **0.90 Hz**, coupling MedAE **0.20 Hz**, overall proton-count accuracy **93.5 %**
   (per-class 97 % / 88.75 % / 75 % for 1H / 2H / 3H; 88.75 % is 71 of 80, which the benchmark figure
-  rounds to 89 %). (0.90 Hz is the aggregate/reproduced figure used
-  throughout; the README's *Reproducing the paper* section explains how it relates to the value printed
-  in the article.)
+  rounds to 89 %). The article text gives 0.885 Hz for the shift median, which these pairs do not
+  reproduce (0.8986 Hz). 0.90 Hz is the figure computed here and used throughout, and the cause of
+  the gap is unresolved. The proton-count accuracy has three denominators: 198/215 matched pairs and
+  198/220 real labels are counted from the committed data, while 608/650 is conditional all-query
+  accounting (650 is the script's configured `--total-queries`, and the 410 empty queries are inferred
+  from it, not observed).
 
 ## What it cannot do (out of scope)
 
@@ -76,33 +79,30 @@ Inputs far outside these ranges are out of distribution and degrade accuracy.
 
 > [!IMPORTANT]
 > The model regresses a **permutation-invariant embedding** of each multiplet's couplings, not the
-> individual constants. The committed `structured_output/` path inverts it **exactly** (the paper's
-> 0.20 Hz median); the live demo reports a single **largest coupling, `max J`**.
+> individual constants. The committed `structured_output/` holds already decoded coupling values
+> (0.20 Hz median error); the live demo reports a single **largest coupling, `max J`**.
 
 The embedding is `[sum, min, max, std]`. The paper's Supporting Information writes it as
 `[min, max, mean, sum]`, but the released code and checkpoint use `[sum, min, max, std]`. The **code is
 authoritative**, since the weights were trained with that definition; treat the SI listing as an erratum
 (it differs from the code in content too: `mean` where the code uses `std`, not only in order).
-There are two ways this repo turns that into numbers:
+Two reporting paths exist:
 
-- **Exact path (the paper's numbers).** The committed `structured_output/` + `aggregate_experimental.py`
-  invert the embedding exactly; this is where the **0.20 Hz** median coupling error comes from.
-- **Live demo (`predict.py`, the GUI).** These report a single **largest coupling, `max J`** (the max
-  component of the embedding): the dominant coupling per multiplet, not the full set. They reproduce the
-  paper's proton counts, chemical shifts, and `max J` — for vanillin's ABX all three land within
-  **0.7 Hz** of a ground truth of 8.1 / 2.0 / 8.1 Hz. Predictions can deviate for inputs outside the
-  trained regime (the ranges above). The full set is recovered only for the paper's committed benchmark,
-  by the exact `structured_output/` path with `aggregate_experimental.py`; no live path returns it.
+- **Committed benchmark.** `aggregate_experimental.py` reads already decoded values in
+  `structured_output/experimental_matched_pairs.json`; it does not invert the embedding. Its 215
+  matched pairs give shift MedAE 0.8986 Hz and coupling MedAE 0.1989 Hz, against the article's
+  0.885 Hz shift MedAE (an unresolved discrepancy). The 198 correct proton class pairs are reported
+  separately, without claiming they establish the article's parameter-error subset.
+- **Live prediction.** `predict.py`, the GUI and `evaluate_experimental.py` report a single largest
+  coupling per multiplet (the max component of the embedding). For vanillin's ABX all three land
+  within **0.7 Hz** of a ground truth of 8.1 / 2.0 / 8.1 Hz, and the measured values live in
+  `docs/figure_predictions.json`, tied to the published checkpoint by `tests/test_scripts_local.py`.
+  Predictions can deviate for inputs outside the trained regime (the ranges above). No live path
+  returns the full coupling set.
 
-  The measured values live in `docs/figure_predictions.json`, tied to the published checkpoint by
-  `tests/test_scripts_local.py`, rather than as a triple typed into prose here. The triple that used
-  to sit in this sentence did not reproduce from the shipped checkpoint, and had been copied to four
-  places — a bound against a stable ground truth is the claim worth making, and it is one a reader
-  can check.
-
-Coupling recovery is reliable for **≤ 3 distinct** couplings per multiplet; the paper's evaluation
-centres on the largest coupling, `max J`, for this reason (the full sets are recovered only for the
-paper's committed benchmark, not by the live tools).
+The experimental labels used by the matcher carry at most one coupling, so agreement on that benchmark
+cannot establish general full-set recovery. Coupling recovery is reliable for **≤ 3 distinct**
+couplings per multiplet.
 
 ## A note on input noise (why the live tools inject it)
 

@@ -134,7 +134,12 @@ def main(argv: list[str] | None = None) -> None:
         if cmd in HYDRA_COMMANDS:
             runpy.run_path(str(_REPO / HYDRA_COMMANDS[cmd]), run_name="__main__")
         else:
-            importlib.import_module(COMMANDS[cmd]).main()
+            result = importlib.import_module(COMMANDS[cmd]).main()
+            # `quick_validation.main()` RETURNS 0/1 and its `__main__` block does `sys.exit(main())`;
+            # dropping the value made the installed command exit 0 even when gates failed. Every
+            # other mapped main returns None. Propagate a nonzero integer, keep None/0 normal.
+            if isinstance(result, int) and not isinstance(result, bool) and result != 0:
+                raise SystemExit(result)
     except ImportError as exc:
         # Wider than the app branch on purpose: `runpy.run_path` cannot separate importing a Hydra
         # script from running it. `_missing_extra` carries the weight -- a runtime ImportError from

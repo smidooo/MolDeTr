@@ -83,8 +83,14 @@ Heavy phase or baseline distortion is out of distribution and degrades the predi
 - **`spectrum_padded`** (or **`spec`**): the 6144-point real spectrum. **Required.**
 - **`ppm_axis_padded`**: the per-point ppm axis; its first and last values calibrate the plot so shifts
   come out in ppm. *Optional*: without it, shifts are reported in Hz and points, or you can pass
-  `--ppm-left`/`--ppm-right` to `predict.py`.
-- Anything else in the file is ignored.
+  `--ppm-left`/`--ppm-right` to `predict.py`. The GUI checks the whole axis and refuses a file whose
+  axis is not a 1-D array of exactly 6144 finite real values (one per spectrum point), strictly
+  increasing or strictly decreasing, and evenly spaced. "Evenly spaced" allows a departure from a
+  straight line of at most 0.1 % of one point spacing (under 0.0002 Hz on the 0.195 Hz grid) plus
+  the rounding of the stored dtype, so float32 axes are fine. Resample a nonlinear axis onto a
+  linear grid first. The GUI also rejects manual ppm bounds that are not finite or are equal.
+- Anything else in the file is ignored. In the GUI an uploaded file's extra fields, including an
+  object-typed `metadata`, are never read, and pickled content is never loaded.
 
 ---
 

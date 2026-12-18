@@ -375,3 +375,34 @@ def test_seeded_defect_a_scheduled_workflow_without_the_ping_is_caught(tmp_path)
     assert set(failures) == {"nightly.yml"}, (
         f"expected only the seeded victim to fail, got {failures}"
     )
+
+
+def _monitoring_text() -> str:
+    path = Path(__file__).resolve().parents[1] / "docs" / "MONITORING.md"
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+@pytest.mark.unit
+def test_monitoring_doc_does_not_tell_the_reader_to_pause_a_check_to_test_the_alert() -> None:
+    """Pausing a check suppresses its monitoring, so it can never produce a missed-ping alert.
+
+    The old instruction ("pause one check ... confirm the alert arrives") described a drill that
+    cannot fire, so following it would have 'verified' nothing. The drill that can fire keeps a
+    labelled temporary check ACTIVE and deliberately omits one ping.
+    """
+    text = _monitoring_text().lower()
+    for stale in ("pause one check", "pause a check in the service"):
+        assert stale not in text, f"MONITORING.md still instructs: {stale!r}"
+    for required in (
+        "pausing suppresses monitoring",
+        "temporary",
+        "active",
+        "deliberately omit",
+        "recovery ping",
+        "alert receipt",
+        "recovery receipt",
+        "recipient",
+        "refs/heads/main",
+    ):
+        assert required in text, f"MONITORING.md drill is missing {required!r}"
+    assert "no live notification" in text and "no secret" in text

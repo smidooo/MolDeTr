@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "status": "candidate-pending-independent-archive-rehash",
+  "provenance": "SHA256 of the 13 files that the 2026-10-31 maintenance continuation extracted from the official archived ROI download (record in outputs/maintenance-continuation-01a191a6/HANDOFF-2026-11-01.md, section 'Runtime and data'). Hashed on 2026-11-09 from that cache directory. The archive itself has NOT been re-downloaded and re-hashed independently in this release; until that is done these values prove only that the nightly sees the same bytes the earlier continuation validated, not that those bytes match the deposit.",
+  "files": {
+    "roi_S1.npz": "36fd6b9cf3ee720e53dd7ea565f7e65005411182b17bce80c3dc128e4dd15c23",
+    "roi_S10.npz": "03820d5be560f9fa277b86dfbe2108cff262c5476c81076a2c4152a2aeb48ac8",
+    "roi_S12.npz": "ff6b00f3c4b8059e11cdcfebf0b7e6e502797f852150e85db5a8eb6a1fbb9a14",
+    "roi_S13.npz": "7e7be54dece49d0516a92e838246099a843b63e21ee05f53fe87a4c7e34bafde",
+    "roi_S2.npz": "c5391001cc24aa69d68f1ed6d6b0d7bcdd8080342d0c994136c377e9de2d3641",
+    "roi_S3.npz": "cbff6c61e6248f7b8d30afedd80ce49c0f23f39cde040e224e14979f9b316f91",
+    "roi_S4.npz": "a897497afae04ea72b0a9f9433aa90b6bb62177f8514470f0b49579bba364767",
+    "roi_S5.npz": "516066d9637c3fbc6672010bbf8235e1ec80058097aa681ccc7a94c65c2b69e2",
+    "roi_S5_R2.npz": "45ab70568923cd031fe932ccabb67ecab86c5460dbec0370861881ac591b5f74",
+    "roi_S6.npz": "dfb2b57fff4754584ba4cc98e55cc27e1dcd091fcf067b875345a040fefde7df",
+    "roi_S7.npz": "cff07606611bfeec94f155eb75c6173e6bdd9f406a553765a5d11566bb0e5f71",
+    "roi_S8.npz": "d05ee21cffc3d0b673043d098056b2ae6101114383f23d82f87f46449d7605e1",
+    "roi_S9.npz": "1ab68a72ac01cfdb2e5bc0fafe389157083326b255a1f285523a34cdfeee9e01"
+  }
+}

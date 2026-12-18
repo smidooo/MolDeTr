@@ -58,12 +58,34 @@ EXCLUDED_RULES = {
 # with no text and no aria-label, so WebKit derives no accessible name (Chromium does — this only
 # surfaces on the cross-browser matrix). Plotly exposes `displaylogo:false` as a *config* option,
 # which Gradio's gr.Plot does not pass through, so it cannot be removed from here.
-THIRD_PARTY_NODE_MARKERS = ("modebar-btn",)
+# `.upload-container`: Gradio 6.32.0's `gr.File` dropzone renders
+#   <button class="upload-container svelte-8prmba ..." aria-label="Click to upload or drop files">
+# whose visible text ("Drop File Here - or - Click to Upload") triggers `label-content-name-mismatch`.
+# Gradio 6.21.0 (the declared floor) emits the same Svelte `Upload` `<button>` without the
+# `.upload-container` class on BOTH `gr.File` (`aria-label="Click to upload or drop files"`) and
+# `gr.Dataframe` (`aria-label="Drop CSV or TSV files here to import data into dataframe"`,
+# wrapping the table even when `interactive=False`; fixed upstream by 6.32.0). Neither `gr.File`
+# nor `gr.Dataframe` exposes an `aria_label` or drop-wrapper toggle in Python, so both 6.21.0
+# widgets are pinned by exact `aria-dropeffect="copy"` + `aria-label` pairs rather than a broad
+# `svelte-*` build hash.
+THIRD_PARTY_NODE_MARKERS: tuple[str | tuple[str, ...], ...] = (
+    "modebar-btn",
+    "upload-container",
+    ('aria-dropeffect="copy"', 'aria-label="Click to upload or drop files"'),
+    (
+        'aria-dropeffect="copy"',
+        'aria-label="Drop CSV or TSV files here to import data into dataframe"',
+    ),
+)
 
 
 def _is_third_party(node: dict) -> bool:
-    targets = " ".join(str(t) for t in node.get("target", []))
-    return any(m in targets or m in node.get("html", "") for m in THIRD_PARTY_NODE_MARKERS)
+    haystack = " ".join(str(t) for t in node.get("target", [])) + "\n" + node.get("html", "")
+    for marker in THIRD_PARTY_NODE_MARKERS:
+        parts = (marker,) if isinstance(marker, str) else marker
+        if all(part in haystack for part in parts):
+            return True
+    return False
 
 
 def _violations(page: Page) -> list[dict]:
@@ -162,7 +184,7 @@ def _wait_for_buttons_to_have_accessible_names(page: Page, timeout: float | None
 
 
 def test_node_filter_matches_the_widget_it_documents() -> None:
-    """Pin the third-party marker against the real node shape it was added for.
+    """Pin each third-party marker against the real node shape it was added for.
 
     Without this, a typo or a rename silently turns the filter into a no-op (every node becomes
     "ours" again and the suite goes red for a reason no change here can fix), or a broadened marker
@@ -172,11 +194,53 @@ def test_node_filter_matches_the_widget_it_documents() -> None:
         "target": ["a.modebar-btn"],
         "html": '<a href="https://plotly.com/" class="modebar-btn plotlyjsicon modebar-btn--logo">',
     }
+    gradio_632_file = {
+        "target": [".boundedheight"],
+        "html": (
+            '<button class="upload-container svelte-8prmba center boundedheight flex" '
+            'tabindex="0" aria-label="Click to upload or drop files" aria-dropeffect="copy">'
+        ),
+    }
+    gradio_621_file = {
+        "target": [".boundedheight"],
+        "html": (
+            '<button aria-dropeffect="copy" tabindex="0" '
+            'aria-label="Click to upload or drop files" '
+            'class="svelte-8prmba center boundedheight flex" style="height: 100%;">'
+        ),
+    }
+    gradio_621_dataframe = {
+        "target": [".disable_click"],
+        "html": (
+            '<button aria-dropeffect="copy" tabindex="0" '
+            'aria-label="Drop CSV or TSV files here to import data into dataframe" '
+            'class="svelte-8prmba disable_click" style="height: 100%;">'
+        ),
+    }
     assert _is_third_party(plotly_logo)
+    assert _is_third_party(gradio_632_file)
+    assert _is_third_party(gradio_621_file)
+    assert _is_third_party(gradio_621_dataframe)
 
-    # Our own markup must still be scanned — the filter is node-level, not rule-level.
+    # Our own markup (and partial matches without the exact Gradio dropzone contract) must still
+    # be scanned — the filter is node-level, not rule-level.
     ours = {"target": ["#md-header a"], "html": '<a href="https://doi.org/10.1021/...">Paper</a>'}
+    our_button = {
+        "target": ["button.primary"],
+        "html": '<button class="lg primary">Detect multiplets</button>',
+    }
+    overflow_control = {
+        "target": [".tab-wrapper .overflow-menu > button"],
+        "html": '<button aria-label="More tabs" class="svelte-11gaq1">',
+    }
+    arbitrary_dropeffect = {
+        "target": ["button"],
+        "html": '<button aria-dropeffect="copy" aria-label="Custom dropzone">Drop</button>',
+    }
     assert not _is_third_party(ours)
+    assert not _is_third_party(our_button)
+    assert not _is_third_party(overflow_control)
+    assert not _is_third_party(arbitrary_dropeffect)
 
 
 def test_landing_page_has_no_serious_axe_violations(page: Page, served_app_url: str) -> None:

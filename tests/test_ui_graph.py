@@ -24,7 +24,9 @@ import pytest
 #: its enable checkbox, a preset Dropdown, a spin-count Slider and two Dataframes — and the seventh
 #: is a `Form` **Gradio generated**, because it wraps runs of consecutive form-like components. That
 #: is why this number is read off the failure rather than derived: hand-counting the source misses it.
-N_COMPONENTS = 67
+#: 67 -> 85 when the `Sim2Real & Scope` tab landed (Tab, Accordion, Rows/Columns, Markdowns,
+#: Plots, Dropdowns, Dataframe, and generated wrappers).
+N_COMPONENTS = 85
 #: load_example · _spec_report ×2 · predict_ui · simulate_to_state · redistort ×8 (the two
 #: 13C-satellite controls joined the live triggers) · and, **per spin-system panel**, preset_grid ·
 #: resize_spin_matrix · matrix_edited · invalidate_cache — four each. 17 -> 21 for the second
@@ -34,7 +36,8 @@ N_COMPONENTS = 67
 #: — this count was already satisfied at 21. Gradio derives an endpoint id for every wiring, so the
 #: re-distort handlers are named one per control: `api_name=False` becomes the literal "false",
 #: "false_1", ..., which is the auto-derived surface these tests exist to prevent.
-N_EVENTS = 22
+#: 22 -> 24 when `sim2real_factor_guide` and `sim2real_filter_table` landed on the Sim2Real tab.
+N_EVENTS = 24
 
 #: Label of the Simulate tab's line-broadening slider, addressed by the OOD-copy guard below.
 BROADEN_LABEL = "Broadening FWHM (Hz; 0 = off)"

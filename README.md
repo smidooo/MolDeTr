@@ -11,7 +11,7 @@
   <a href="https://creativecommons.org/licenses/by/4.0/"><img src="https://img.shields.io/badge/Open_Access-CC_BY_4.0-f68212" alt="Open access under CC BY 4.0"></a>
   <a href="https://huggingface.co/smidooo/moldetr"><img src="https://img.shields.io/badge/%F0%9F%A4%97_Model-smidooo%2Fmoldetr-ffce1c" alt="Hugging Face model"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776ab.svg" alt="Python"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776ab.svg" alt="Python"></a>
   <a href="https://github.com/smidooo/MolDeTr/actions/workflows/ci.yml"><img src="https://github.com/smidooo/MolDeTr/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/smidooo/MolDeTr/commits"><img src="https://img.shields.io/github/last-commit/smidooo/MolDeTr?color=1f9e8c" alt="Last commit"></a>
 </p>
@@ -112,7 +112,7 @@ is the spin-system structure MolDeTr recovers without ever seeing the molecule.<
 
 ## Try it in 2 minutes
 
-The one command that needs nothing but the repo reproduces the paper's headline numbers from committed data:
+Report statistics from the committed benchmark, including its documented shift-median discrepancy:
 
 ```bash
 git clone https://github.com/smidooo/MolDeTr.git && cd MolDeTr
@@ -179,7 +179,7 @@ app_ui/             GUI support imported by app.py: plotting.py (interactive Plo
 scripts/            CLIs: predict · evaluate_experimental · evaluate_synthetic · aggregate_experimental
                     · simulate_and_predict · quick_validation
 conf/               Hydra YAML configs (training)
-structured_output/  committed experimental ground-truth metadata (the paper's headline numbers)
+structured_output/  committed experimental annotations and matched-pair results
 examples/           example spectra for the Detect tab
 notebooks/          Colab / quickstart demos
 docs/               the GitHub Pages site: input contract, scope notes, brand tokens
@@ -251,7 +251,7 @@ For **bit-exact** reproduction of the training environment (CUDA 11.7, linux-64)
 **CPU-only:** remove the `pytorch-cuda` line from `environment.yml` first (or install CPU PyTorch with pip).
 Inference then uses the pure-PyTorch fallback of the deformable-attention op: no CUDA, no compilation.
 
-**Supported versions:** Python 3.10–3.12 (newer versions may lack compatible PyTorch wheels). The
+**Supported versions:** Python 3.11–3.12 (newer versions may lack compatible PyTorch wheels). The
 `fastai>=2.7,<2.9` ceiling is a deliberate manual gate, not a compatibility workaround: the shipped
 checkpoint was trained against a specific stack, and no CI lane exercises `learner.load()`. It no
 longer constrains PyTorch — fastai 2.8.8 requires `torch<3`, where the older `<2.8` ceiling selected
@@ -349,28 +349,44 @@ contributes two regions, S5 and S5_R2), spanning 10 compounds at 80–600 MHz.
 
 | Command | What it does | Needs |
 |---|---|---|
-| `python scripts/aggregate_experimental.py` | reproduce Table 1(d) (medians, per-class accuracy, MAE, R²) from committed match data | nothing (CPU, in-repo) |
+| `python scripts/aggregate_experimental.py` | report medians, per-class accuracy and separate subset MAE/R² from committed match data | nothing (CPU, in-repo) |
 | `python scripts/evaluate_experimental.py`  | regenerate predictions from the weights | checkpoint + ROI npz (Zenodo) |
 | `python scripts/evaluate_synthetic.py`     | synthetic test-set metrics | checkpoint + synthetic npz (Zenodo), `.[eval]` |
 
-`aggregate_experimental.py` reads the article's Hungarian-matched pairs
-(`structured_output/experimental_matched_pairs.json`) and reproduces all three headline numbers exactly:
-median |Δδ| = 0.90 Hz, median |ΔJ| = 0.20 Hz, and overall proton-count accuracy = 93.5 % (matched-only
-92.1 %). "Overall" is the DETR-style figure: matched-correct plus correctly-empty queries, over all
-queries. Two decode paths exist, and this matters for J. The committed path (`structured_output` +
-`aggregate_experimental.py`) inverts the article's exact coupling post-processing; these are the
-paper's numbers. The live tools (`predict.py`, the GUI, `evaluate_experimental.py`) instead report a
-single **largest coupling, max(J)**, per multiplet (the coupling head emits a permutation-invariant
-embedding `[sum, min, max, std]`, and the demo surfaces only its max component). The live path
-**reproduces the paper's proton counts, shifts, and largest coupling `max J`**. The committed path
-additionally recovers the *full* coupling set per multiplet (the exact E⁻¹), but only for the paper's
-committed 13-ROI benchmark: no live path produces it for a new spectrum.
-Predictions can deviate for inputs outside the trained regime. (The live tools also inject the same calibrated input noise the
-model was trained and evaluated with; see [Scope](docs/SCOPE.md).)
+`aggregate_experimental.py` reads the committed Hungarian-matched pairs in
+`structured_output/experimental_matched_pairs.json`. It reports median |Δδ| = **0.90 Hz**, median
+|ΔJ| = **0.20 Hz**, and overall proton-count accuracy = **93.5 %** (matched-only 92.1 %). The shift
+median is 0.8986 Hz against the article text's 0.885 Hz (see the FAQ below), and the cause of that gap
+is unresolved.
+
+The report keeps two subsets apart, and each line names its observation counts: **215 matched pairs**
+(shift MAE **1.398 Hz**) and the **198 correct proton class pairs** (shift MAE **1.368 Hz**). The
+second number is numerically close to Table 1(d), but that agreement does not establish which subset
+the article used. Both subsets contain **123 coupling observations**. The JSON output keeps its
+existing keys and adds named `subsets` records. A statistic over one set of matched labels and a
+statistic over another describe different labels, so comparing them is not a paired comparison.
+
+Proton-count accuracy has three denominators. **198/215 matched pairs** and **198/220 real labels**
+are counted from the committed pairs and unmatched labels. **608/650** is conditional all-query
+accounting: the **650** is the script's configured default (`--total-queries`, 13 ROIs x 10 queries x
+5 seeds) and is not read from the data, and the **410** correctly empty queries are inferred as
+650 - 215 - 20 - 5 under that assumption, not observed. It is the DETR-style "overall" figure,
+matched-correct plus those inferred empty queries, over all queries.
+
+The committed benchmark file already holds decoded coupling values, and the aggregation script reads
+them: it contains no inversion of the coupling embedding. The live tools (`predict.py`, the GUI,
+`evaluate_experimental.py`) report a single **largest coupling, max(J)**, per multiplet (the coupling
+head emits a permutation-invariant embedding `[sum, min, max, std]`, and the demo surfaces only its
+max component). Agreement on single-coupling labels does not establish full-set recovery, and no live
+path returns a full coupling set for a new spectrum. Predictions can deviate for inputs outside the
+trained regime. The live tools also inject calibrated input noise; see [Scope](docs/SCOPE.md).
+A per-ROI and per-proton-class floor for the live decode is committed in
+`tests/reference_outputs/gui_roi_counts.json`. It is a candidate that has not yet been reproduced by
+an independent model execution, and the file says so.
 
 > **Synthetic numbers.** The synthetic set on Zenodo is a small representative subset of the full test set
 > used in the paper, so `evaluate_synthetic.py` will land close to, but not exactly on, the published
-> synthetic figures. The experimental numbers above reproduce exactly.
+> synthetic figures. The committed experimental statistics above carry the documented shift-median discrepancy.
 
 ## Platform and hardware
 - **CPU (any OS):** works out of the box. The deformable-attention op falls back to pure PyTorch, so no
@@ -381,7 +397,7 @@ model was trained and evaluated with; see [Scope](docs/SCOPE.md).)
 - **Windows:** supported for inference and the test suite; the Linux `file_system` sharing strategy is
   skipped automatically.
 - CI runs `ruff` + `quick_validation` + `pytest` + the headline reproduction on **ubuntu, macOS, and
-  windows** (Python 3.10, 3.11 and 3.12).
+  windows** (Python 3.11 and 3.12).
 
 ## Glossary (NMR ↔ ML)
 
@@ -436,9 +452,9 @@ on real spectra.
 **How accurate is the coupling (J)?** The live `predict.py`/GUI reproduce the
 paper's largest coupling `max J` closely — for vanillin's ABX all three land within **0.7 Hz** of a
 ground truth of 8.1 / 2.0 / 8.1 Hz (measured values in `docs/figure_predictions.json`). `max J`
-is only the *largest* coupling per multiplet. The full set is recovered only for the paper's committed
-13-ROI benchmark, by `structured_output/` with `aggregate_experimental.py` (the paper's per-coupling
-0.20 Hz median). Predictions can deviate for inputs outside the trained regime;
+is only the *largest* coupling per multiplet. The committed benchmark holds already decoded
+coupling values with a 0.20 Hz median error; `aggregate_experimental.py` reads those and does not
+recover a full coupling set for new inputs. Predictions can deviate for inputs outside the trained regime;
 see [Scope → coupling constants](docs/SCOPE.md#about-the-coupling-constants).
 
 ## How to cite

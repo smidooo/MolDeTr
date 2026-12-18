@@ -60,9 +60,10 @@ real green run would train people to ignore red runs, which is the opposite of t
 3. Add the three ping URLs as repository secrets under the exact names in the table above
    (Settings → Secrets and variables → Actions). `gh secret list` on this repo, re-checked
    2026-08-28, still shows only `ZENODO_DEPOSIT_TOKEN` — none of the three exist yet.
-4. Verify the switch actually fires before trusting it: pause one check in the service's UI, wait
-   past its grace period, and confirm the alert arrives. A monitor nobody has seen fire is not a
-   monitor — the same discipline this repo already applies to every other guard.
+4. Verify the switch actually fires before trusting it, with the drill in *Alert drill* below. Do
+   not pause a check to test it: pausing suppresses monitoring, so a paused check never raises a
+   missed-ping alert and the test would pass or fail for the wrong reason. A monitor nobody has seen
+   fire is not a monitor — the same discipline this repo already applies to every other guard.
 
 Until the secrets are set, every ping step visibly reports "no healthcheck configured" in its job's
 step summary rather than silently doing nothing — check there if a lane's freshness state is in
@@ -78,8 +79,8 @@ the same job). None of that is evidence a ping was ever *delivered*: that verifi
 observational, not automated, and has two parts. Read a dispatched run's step summary and confirm it
 says `freshness ping OK for <lane>` rather than `no healthcheck configured` (a green run proves
 nothing on its own — `heartbeat-ping` exits 0 on every path by design, see *Mechanism* above). And,
-per step 4 below, pause a check in the service's UI and confirm the alert fires past its grace
-period. A green `test_workflow_freshness` run is not a substitute for either.
+per step 4 above, run the *Alert drill* below and confirm the alert and the recovery notification
+actually arrive. A green `test_workflow_freshness` run is not a substitute for either.
 
 ## What this does not cover
 
@@ -94,3 +95,36 @@ period. A green `test_workflow_freshness` run is not a substitute for either.
 - A third scheduled workflow added later without a `heartbeat-ping` step is caught by
   `tests/test_workflow_freshness.py`, not by this document — the test is the enforcement, this file
   is the explanation.
+
+## Alert drill (external, not yet performed)
+
+Nothing below has been done. This change created no account, check, secret or notification channel and
+sent no live notification. The drill needs the maintainer's approval first, because it sends a real
+message to a real recipient.
+
+1. **Approve the recipient.** Name the one address or channel that may receive the test alert. Use
+   only that. Do not point a drill at a shared or third-party channel.
+2. **Create a labelled temporary check** in the monitoring service, named so nobody mistakes it for a
+   production lane (for example `moldetr-DRILL-<date>-delete-me`). Give it a short period and a short
+   grace window, a few minutes in total, and attach only the approved recipient. Keep it **active**
+   for the whole drill. Pausing suppresses monitoring, so a paused check cannot alert.
+3. **Start the clock.** Send one success ping to the drill check so it is running.
+4. **Deliberately omit the next ping** and wait past period plus grace. Record the UTC time the alert
+   actually arrives at the approved recipient (the alert receipt). An alert that the service lists as
+   sent is not receipt.
+5. **Send the recovery ping** and record the UTC time the recovery notification arrives (the recovery
+   receipt). Then delete the drill check.
+6. **Tie the production heartbeats to the right runs.** The three lanes ping only from a successful run
+   on `refs/heads/main` triggered by `schedule` or `workflow_dispatch`
+   (`nightly.yml`'s ping step is guarded by `github.ref == 'refs/heads/main'`; `integrations.yml` and
+   `security.yml` add the event test). A push, a pull request, a branch dispatch, a failure or a
+   cancellation must not renew the signal. After the repository secrets exist, dispatch each lane
+   once on `main`, read its step summary for `freshness ping OK for <lane>`, and match the service's
+   recorded ping time to that run's start time. Only then restore the production schedules and
+   grace windows from the setup table.
+
+Record the check name, schedule and timezone, the workflow run URL, the `freshness ping OK` summary
+line, and the three receipt times. Do not write ping URLs or credentials into the repository. A lane
+whose summary says `no healthcheck configured` has no secret, and its freshness watch is not active.
+The service's own documentation on period, grace and pausing should be re-read when the drill is run,
+because this file records its behaviour as understood on 2026-11-09 and has not re-verified it.
