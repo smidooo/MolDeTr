@@ -17,15 +17,16 @@ import io
 import os
 import re
 import signal
-
-_SIGKILL = getattr(signal, "SIGKILL", 9)
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from scripts import colab_setup as cs
+
+_SIGKILL = getattr(signal, "SIGKILL", 9)
 
 REPO = Path(__file__).resolve().parent.parent
 REV = "0123456789abcdef0123456789abcdef01234567"
@@ -153,7 +154,10 @@ def test_a_directory_that_is_not_a_repository_is_refused(tmp_path: Path) -> None
         "pyproject.toml.bak",
         "data/extrema override.npz",
         "ünï cödé.py",
-        'we"ird name.txt',
+        pytest.param(
+            'we"ird name.txt',
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="NTFS forbids '\"' in names"),
+        ),
         "moldetr/assets/extrema.txt",
         "scripts/helper.sh",
         "x.pth",
@@ -290,6 +294,10 @@ def test_uv_version_is_parsed_exactly_and_unknown_output_is_refused() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="fake #!/bin/sh uv binary is POSIX-only; colab_setup targets Linux/Colab",
+)
 def test_a_private_uv_is_built_from_the_hash_verified_wheel(tmp_path: Path) -> None:
     data = _wheel_bytes()
     opener = Opener(data)
@@ -303,6 +311,10 @@ def test_a_private_uv_is_built_from_the_hash_verified_wheel(tmp_path: Path) -> N
 
 
 @pytest.mark.unit
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="fake #!/bin/sh uv binary is POSIX-only; colab_setup targets Linux/Colab",
+)
 def test_an_existing_uv_of_the_exact_version_is_used_and_never_downloaded(tmp_path: Path) -> None:
     data = _wheel_bytes()
     fake = tmp_path / "bin" / "uv"
@@ -317,6 +329,10 @@ def test_an_existing_uv_of_the_exact_version_is_used_and_never_downloaded(tmp_pa
 
 
 @pytest.mark.unit
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="fake #!/bin/sh uv binary is POSIX-only; colab_setup targets Linux/Colab",
+)
 def test_an_existing_uv_of_another_version_is_ignored_not_trusted(tmp_path: Path) -> None:
     data = _wheel_bytes()
     other = tmp_path / "bin" / "uv"
@@ -367,6 +383,10 @@ def test_a_wheel_without_exactly_one_uv_executable_is_refused(tmp_path: Path, me
 
 
 @pytest.mark.unit
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="fake #!/bin/sh uv binary is POSIX-only; colab_setup targets Linux/Colab",
+)
 def test_an_extracted_uv_that_reports_another_version_is_refused(tmp_path: Path) -> None:
     data = _wheel_bytes(script=b"#!/bin/sh\necho 'uv 8.8.8 (liar)'\n")
     with pytest.raises(cs.SetupError, match="8.8.8"):
@@ -428,20 +448,22 @@ def test_the_requirements_copy_is_content_addressed_and_outside_the_checkout(
 
 @pytest.mark.unit
 def test_the_venv_command_cannot_adopt_or_clear_an_existing_directory() -> None:
-    cmd = cs.venv_command("/w/uv", Path("/w/venv"), "/usr/bin/python3")
+    venv_dir = Path("/w/venv")
+    cmd = cs.venv_command("/w/uv", venv_dir, "/usr/bin/python3")
     assert cmd[:2] == ["/w/uv", "venv"]
     assert not {"--allow-existing", "--clear", "--force"} & set(cmd)
-    assert cmd[cmd.index("--python") + 1] == "/usr/bin/python3" and cmd[-1] == "/w/venv"
+    assert cmd[cmd.index("--python") + 1] == "/usr/bin/python3" and cmd[-1] == str(venv_dir)
 
 
 @pytest.mark.unit
 def test_install_commands_are_isolated_cpu_only_and_never_touch_the_system_python() -> None:
-    cmds = cs.install_commands("/w/uv", Path("/w/venv/bin/python"), Path("/w/req.txt"))
+    py, req = Path("/w/venv/bin/python"), Path("/w/req.txt")
+    cmds = cs.install_commands("/w/uv", py, req)
     flat = [" ".join(c) for c in cmds]
     joined = " ".join(flat)
     assert all(c[0] == "/w/uv" and c[1:3] == ["pip", "install"] for c in cmds), flat
-    assert all(c[c.index("--python") + 1] == "/w/venv/bin/python" for c in cmds)
-    assert any("--torch-backend cpu" in c and "-r /w/req.txt" in c for c in flat)
+    assert all(c[c.index("--python") + 1] == str(py) for c in cmds)
+    assert any("--torch-backend cpu" in c and f"-r {req}" in c for c in flat)
     for forbidden in (
         "--system",
         "--break-system-packages",
@@ -780,15 +802,17 @@ def test_provenance_separates_observed_facts_from_the_requested_runtime() -> Non
 
 @pytest.mark.unit
 def test_the_predict_command_runs_in_the_venv_with_artifacts_outside_the_checkout() -> None:
-    cmd, env = cs.predict_command(
-        Path("/w/venv/bin/python"), Path("/src/MolDeTr"), Path("/w/ck/c.pth"), Path("/w/artifacts")
-    )
-    assert cmd[0] == "/w/venv/bin/python" and cmd[1] == "-u"
-    assert cmd[2].endswith("scripts/colab_run.py") and cmd[3] == "predict"
-    assert "/w/artifacts" in cmd and "/w/ck/c.pth" in cmd
-    assert env["PYTHONPATH"] == "/src/MolDeTr" and env["MPLBACKEND"] == "Agg"
+    py = Path("/w/venv/bin/python")
+    repo = Path("/src/MolDeTr")
+    ckpt = Path("/w/ck/c.pth")
+    out = Path("/w/artifacts")
+    cmd, env = cs.predict_command(py, repo, ckpt, out)
+    assert cmd[0] == str(py) and cmd[1] == "-u"
+    assert Path(cmd[2]).as_posix().endswith("scripts/colab_run.py") and cmd[3] == "predict"
+    assert str(out) in cmd and str(ckpt) in cmd
+    assert env["PYTHONPATH"] == str(repo) and env["MPLBACKEND"] == "Agg"
     assert env["PYTHONUNBUFFERED"] == "1"
-    assert "/src/MolDeTr" not in cmd[cmd.index("--out") + 1]
+    assert str(repo) not in cmd[cmd.index("--out") + 1]
 
 
 class FakeGroup:
@@ -846,14 +870,13 @@ def test_the_demo_never_asks_for_a_public_link_unless_approved() -> None:
         seen.append((cmd, kw))
         return FakeGroup()
 
+    py, repo, ckpt = Path("/w/venv/bin/python"), Path("/src"), Path("/c.pth")
     for approved in (False, True):
         seen.clear()
-        demo = cs.start_demo(
-            Path("/w/venv/bin/python"), Path("/src"), Path("/c.pth"), approved, popen=popen
-        )
+        demo = cs.start_demo(py, repo, ckpt, approved, popen=popen)
         cmd, kw = seen[0]
-        assert ("--share" in cmd) is approved and cmd[:2] == ["/w/venv/bin/python", "-u"]
-        assert kw["cwd"] == "/src" and kw["env"]["PYTHONPATH"] == "/src"
+        assert ("--share" in cmd) is approved and cmd[:2] == [str(py), "-u"]
+        assert kw["cwd"] == str(repo) and kw["env"]["PYTHONPATH"] == str(repo)
         assert kw["env"]["PYTHONUNBUFFERED"] == "1", (
             "Gradio's URL lines must not sit in a pipe buffer"
         )

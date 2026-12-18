@@ -907,7 +907,10 @@ def test_a_genuinely_empty_probe_with_rc5_is_accepted(repo: Path, tmp_path: Path
         "tests/ünï cödé.txt",
         "tests/with space/data file.dat",
         "scripts/naïve helper.txt",
-        'tests/we"ird.txt',
+        pytest.param(
+            'tests/we"ird.txt',
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="NTFS forbids '\"' in names"),
+        ),
         "moldetr/ünï/x.txt",
         "app_ui/a b/c.txt",
         "conf/ünï.yaml",
