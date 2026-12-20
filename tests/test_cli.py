@@ -184,3 +184,42 @@ def test_cli_restores_sys_argv_after_dispatch(monkeypatch):
     monkeypatch.setattr(agg, "main", lambda: None)
     main(["reproduce", "--total-queries", "5"])
     assert sys.argv == before
+
+
+# --- the installed command must signal failure the way `python scripts/quick_validation.py` does ----
+# `scripts.quick_validation.main()` RETURNS 0/1 and its `__main__` block does `sys.exit(main())`; the
+# dispatcher used to call `.main()` and drop the value, so `moldetr quick-validation` exited 0 even
+# when gates failed. The checks are replaced so no model import is needed; the REAL aggregation runs.
+
+
+def _stub_gates(monkeypatch, structured: bool, config: bool, modules: bool) -> None:
+    import scripts.quick_validation as qv
+
+    monkeypatch.setattr(qv, "check_structured_output", lambda: structured)
+    monkeypatch.setattr(qv, "check_config_imports", lambda: config)
+    monkeypatch.setattr(qv, "check_module_imports", lambda: modules)
+
+
+@pytest.mark.unit
+def test_quick_validation_failure_becomes_a_nonzero_exit(monkeypatch, capsys):
+    from moldetr import cli
+
+    _stub_gates(monkeypatch, False, True, True)
+    before = list(sys.argv)
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["quick-validation"])
+    out = capsys.readouterr().out
+    assert raised.value.code == 1
+    assert "2/3 gating checks passed" in out and "[FAIL] structured_output" in out
+    assert sys.argv == before, "sys.argv was not restored"
+
+
+@pytest.mark.unit
+def test_quick_validation_success_still_returns_normally(monkeypatch, capsys):
+    from moldetr import cli
+
+    _stub_gates(monkeypatch, True, True, True)
+    before = list(sys.argv)
+    assert cli.main(["quick-validation"]) is None  # no SystemExit: exit status 0
+    assert "3/3 gating checks passed" in capsys.readouterr().out
+    assert sys.argv == before

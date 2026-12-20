@@ -101,14 +101,12 @@ figures, banner. Reuse it; don't invent new logos.
 > the user cannot act on. State what the live decode returns and stop:
 > "**max J** = the largest coupling per multiplet. The live decode returns no further couplings."
 
-> **Docs (README, SCOPE, USAGE_NOTES): a claim that the full coupling set is available must name it
-> as the paper's committed benchmark.** It is recovered by `structured_output/` together with
-> `aggregate_experimental.py`, and no live path produces it for a new spectrum.
-> "The live tools reproduce the paper's predictions (δ, proton count, and the largest coupling
-> **max J**). Deviations come from out-of-distribution acquisition or processing, not from spectral
-> resolution. The full coupling set exists only for the paper's committed 13-ROI benchmark, where
-> `structured_output/` together with `aggregate_experimental.py` inverts the embedding exactly (0.20
-> Hz median). No live path returns it."
+> **Docs (README, SCOPE, USAGE_NOTES): distinguish committed benchmark statistics from live
+> predictions.** The benchmark holds already decoded values, and the aggregation does not invert the
+> coupling embedding.
+> "The live tools report δ, proton count and the largest coupling **max J**. The committed
+> benchmark's decoded couplings give a 0.20 Hz median error. Agreement on single-coupling labels does
+> not establish full-set recovery. No live path returns a full coupling set for a new spectrum."
 
 ## The δ ≠ Δ rule
 

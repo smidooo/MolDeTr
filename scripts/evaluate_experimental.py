@@ -4,7 +4,7 @@ Loads each Zenodo ROI with ``moldetr.roi.load_roi`` (the real part of ``spectrum
 frame the labels are indexed in -- never ``spectrum_raw``), runs the model under several noise
 seeds, and scores with ``moldetr.roi.match_hungarian``, the matcher the article's numbers were
 produced with. Regenerates predictions from the weights (unlike ``aggregate_experimental.py``,
-which reads committed predictions and reproduces the article exactly).
+which reads committed predictions with the documented shift-statistic discrepancy).
 
 Why several seeds: the article pooled ~5 noisy repeats of the 13 ROIs (215 matched pairs over 220
 labels). One run is 44 labels, and its medians move by up to ~0.5 Hz between noise draws.

@@ -1,11 +1,12 @@
-"""Table 1(d) (experimental MAE / R^2) + per-class confusion-matrix accuracies — weight-free anchor.
+"""Committed experimental statistics and per-class confusion-matrix accuracies.
 
 Complements ``scripts/aggregate_experimental.py`` (which anchors the *median* headline numbers
-0.90 Hz / 0.20 Hz / 93.5 %). This module locks the paper numbers that have **no** committed script:
-Table 1(d)'s mean errors + R^2 and the per-proton-count accuracies behind the confusion matrix.
+0.90 Hz / 0.20 Hz / 93.5 %). This module checks descriptive means, R² and class accuracies of
+the committed artifact. Numerical agreement with article values does not authenticate provenance.
 
-Data: the committed ``structured_output/experimental_matched_pairs.json`` — verified byte-identical
-to the paper's private ``matches_total_data.json`` intermediate. Schema::
+Data: the committed ``structured_output/experimental_matched_pairs.json``. Earlier work asserted
+it equals the paper's private ``matches_total_data.json`` intermediate (byte-identical in one
+record, semantically identical in another); neither claim is re-verified here. Schema::
 
     matched_pairs_total        : list of [pred, label]   (215 pairs)
     unmatched_predictions_total : list of pred            (20 false positives)
@@ -15,7 +16,9 @@ to the paper's private ``matches_total_data.json`` intermediate. Schema::
 ``label`` has ``chemical_shift_in_points``, ``coupling_constants`` (scalar OR list, may be absent),
 ``proton_count``. The point grid is 5.12 points/Hz.
 
-Metric definitions mirror the paper's private ``matching_4_experimental_evaluation.py`` exactly:
+Metric definitions as recorded in an earlier account of the paper's private
+``matching_4_experimental_evaluation.py`` (that file and the line numbers below are NOT in this
+repository and were not re-verified here):
 
 * shift error (Hz) = |pred.chemical_shift_in_points - label.chemical_shift_in_points| / 5.12
   (``calculate_shift_and_coupling_errors`` lines 231-235).
@@ -27,11 +30,11 @@ Metric definitions mirror the paper's private ``matching_4_experimental_evaluati
   (``calculate_errors`` lines 197 & 202 — NOT the plain std_dev on line 199).
 * R^2 = 1 - SS_res / SS_tot (``calculate_r2`` lines 278-281).
 
-Subset: Table 1(d)'s parameter errors are taken over **correctly-classified** matched pairs
-(``pred.proton_count == label.proton_count``, n=198). Evidence this is the paper's subset: over all
-215 pairs the shift MAE is 1.398 Hz, but over the 198 correct-class pairs it is 1.3685 Hz = the
-paper's reported 1.368 (see ``test_shift_mae_requires_correct_class_subset``). Couplings are
-identical either way — the 17 wrong-class pairs carry no couplings.
+Subset: the 198 correct proton class pairs are a descriptive secondary subset. Their shift
+MAE (1.3685 Hz) is numerically close to Table 1(d), but nothing committed here establishes whether
+the article computed it over this subset or over all 215 pairs. Numerical agreement does not
+establish that provenance. The committed all-pair MAE is 1.3976 Hz and its median 0.8986 Hz differs
+from the article's 0.885 Hz.
 """
 
 from __future__ import annotations
@@ -62,7 +65,7 @@ def data() -> dict:
 
 
 def _correct_class(pairs: list) -> list:
-    """Matched pairs whose predicted proton count equals the label's (the Table 1(d) subset)."""
+    """Matched pairs whose predicted proton count equals the label's (a descriptive secondary subset)."""
     return [(p, l) for p, l in pairs if p["proton_count"] == l["proton_count"]]
 
 
@@ -133,25 +136,25 @@ def test_dataset_shape(data):
 
 
 # --------------------------------------------------------------------------------------------------
-# Table 1(d): chemical-shift MAE / R^2
+# Committed correct-class subset: chemical-shift MAE / R^2
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.unit
-def test_table4_shift_mae(data):
-    """MAE delta = 1.368 Hz (+/- 1.075). Computed on the 198 correct-class pairs: 1.3685 (+/-1.084)."""
+def test_committed_correct_class_shift_mae(data):
+    """Pin the descriptive 198-pair subset without asserting historical article provenance."""
     cc = _correct_class(data["matched_pairs_total"])
     assert len(cc) == 198
     errs = _shift_errors_hz(cc)
-    assert _mae(errs) == pytest.approx(1.368, abs=0.01)  # paper 1.368 Hz -> computed 1.3685
-    # The "±" is std_dev_mae; computed 1.0844 vs the paper's 1.075 (a ~0.009 rounding-level residual,
-    # the single sub-0.01 imperfection in the whole reconciliation -- see the module report).
-    assert _std_dev_mae(errs) == pytest.approx(1.075, abs=0.02)
+    assert _mae(errs) == pytest.approx(1.3684790646580913, abs=1e-12)
+    # This spread is a descriptive population SD of absolute deviations from the MAE.
+    assert _std_dev_mae(errs) == pytest.approx(1.0843543051161195, abs=1e-12)
 
 
 @pytest.mark.unit
-def test_shift_mae_requires_correct_class_subset(data):
+def test_all_matched_and_correct_class_shift_mae_differ(data):
     """Guard the subset choice: over ALL 215 pairs the shift MAE is 1.398 Hz, NOT the paper's 1.368.
 
-    This is why Table 1(d)'s shift error is reported over correctly-classified spin systems only.
+    The secondary subset numerically agrees. An earlier, unverified account says the original
+    code scores all pairs; nothing committed here confirms which subset the article used.
     """
     all_errs = _shift_errors_hz(data["matched_pairs_total"])
     assert _mae(all_errs) == pytest.approx(1.398, abs=0.01)
@@ -159,13 +162,14 @@ def test_shift_mae_requires_correct_class_subset(data):
 
 
 @pytest.mark.unit
-def test_table4_shift_r2(data):
-    """R^2 delta = 0.999 (paper). Exact value 0.99989 -> reported as 0.999 at 3 sig figs."""
+def test_committed_correct_class_shift_r2(data):
+    """The dimensionless subset R² rounds to 1.000 at three decimal places, not 0.999."""
     cc = _correct_class(data["matched_pairs_total"])
     preds = [p["chemical_shift_in_points"] / POINTS_PER_HZ for p, _ in cc]
     labels = [l["chemical_shift_in_points"] / POINTS_PER_HZ for _, l in cc]
     r2 = _r2(preds, labels)
-    assert 0.999 <= r2 < 1.0  # paper 0.999; computed 0.99989 (all-pairs 0.99988 -- same at 3 dp)
+    assert 0.999 <= r2 < 1.0
+    assert f"{r2:.3f}" == "1.000"
 
 
 # --------------------------------------------------------------------------------------------------

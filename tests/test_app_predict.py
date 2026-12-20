@@ -218,17 +218,24 @@ def test_uploaded_npz_may_not_execute_a_pickled_payload(patch_model, tmp_path, v
     no bundled example takes that path — so refusing pickle for uploads costs nothing today and
     closes the hole. Trusted `examples/` files keep it (see the companion test below).
     """
+    sentinel = tmp_path / "payload-ran"
+
+    class Payload:
+        def __reduce__(self):
+            return (open, (str(sentinel), "w"))
+
     hostile = tmp_path / "uploaded.npz"
-    np.savez(
-        hostile,
-        spectrum_padded=valid_spectrum,
-        metadata=np.array({"left_ppm": 10.0, "right_ppm": 0.0}, dtype=object),
-    )
+    meta = np.empty((), dtype=object)
+    meta[()] = Payload()
+    np.savez(hostile, spectrum_padded=valid_spectrum, metadata=meta)
 
-    _t, _f, msg = patch_model.predict(str(hostile), 0.3, patch_model.AUTO, None, None, 5.12)
+    table, _f, msg = patch_model.predict(str(hostile), 0.3, patch_model.AUTO, None, None, 5.12)
 
-    assert msg.startswith("⚠ Could not read the file:")
-    assert "pickle" in msg.lower() or "object array" in msg.lower()
+    # The field is unused (no axis is read from it), so the valid spectrum is processed in Hz and
+    # the payload is never unpickled. The docs say "anything else in the file is ignored".
+    assert not sentinel.exists(), "an uploaded object payload was executed"
+    assert "Detected **3** multiplet(s)" in msg
+    assert "δ (HZ)" in table.columns, "calibration must not be invented from ignored metadata"
 
 
 @pytest.mark.unit
@@ -267,6 +274,149 @@ def test_negative_points_per_hz_is_refused(patch_model, tmp_npz, valid_spectrum)
 
     assert table is None and fig is None
     assert "points/Hz" in msg and "positive" in msg
+
+
+# --- calibration is validated BEFORE the model is touched ------------------------------------------
+
+
+@pytest.fixture
+def no_model(patch_model, monkeypatch):
+    """Any attempt to obtain or run the model fails the test (AssertionError is not caught by
+    `predict`'s RuntimeError handler, so it propagates)."""
+
+    def _boom(*_a, **_k):
+        raise AssertionError("the model was loaded or run for invalid calibration")
+
+    monkeypatch.setattr(patch_model, "_get_model", _boom)
+    monkeypatch.setattr(patch_model, "run", _boom)
+    return patch_model
+
+
+def _bad_axes() -> dict[str, np.ndarray]:
+    t = np.linspace(0.0, 1.0, 6144)
+    nan_mid = np.linspace(10.0, 0.0, 6144)
+    nan_mid[2000] = np.nan
+    return {
+        "nan-in-the-middle": nan_mid,
+        "wrong-length": np.linspace(10.0, 0.0, 5000),
+        "equal-ends": 10.0 * t * (1.0 - t),
+        "nonmonotonic": np.linspace(10.0, 0.0, 6144) + 0.05 * np.sin(np.arange(6144)),
+        "nonlinear": 10.0 * (1.0 - t**2),
+        "2d": np.linspace(10.0, 0.0, 6144)[None, :],
+        "overflowed-span": np.linspace(-1.0, 1.0, 6144) * 1e308,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", list(_bad_axes()))
+def test_invalid_ppm_axis_is_refused_before_inference(no_model, tmp_npz, valid_spectrum, name):
+    path = tmp_npz(spectrum_padded=valid_spectrum, ppm_axis_padded=_bad_axes()[name])
+    table, fig, msg = no_model.predict(path, 0.3, no_model.AUTO, None, None, 5.12)
+    assert table is None and fig is None
+    assert msg.startswith("Invalid ppm calibration:"), msg
+
+
+@pytest.mark.unit
+def test_invalid_axis_is_refused_even_when_manual_bounds_would_override_it(
+    no_model, tmp_npz, valid_spectrum
+):
+    """A corrupt calibration in the file is a corrupt file, whichever bounds the user then types."""
+    path = tmp_npz(spectrum_padded=valid_spectrum, ppm_axis_padded=_bad_axes()["nonlinear"])
+    table, _f, msg = no_model.predict(path, 0.3, no_model.MANUAL, 8.0, 2.0, 5.12)
+    assert table is None and msg.startswith("Invalid ppm calibration:")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "left,right,reason",
+    [
+        (np.nan, 2.0, "finite"),
+        (8.0, np.nan, "finite"),
+        (np.inf, 2.0, "finite"),
+        (8.0, -np.inf, "finite"),
+        (np.nan, None, "finite"),
+        (5.0, 5.0, "differ"),
+        ("abc", 2.0, "number"),
+    ],
+)
+def test_invalid_manual_bounds_are_refused_before_inference(
+    no_model, tmp_npz, valid_spectrum, left, right, reason
+):
+    path = tmp_npz(spec=valid_spectrum)
+    table, fig, msg = no_model.predict(path, 0.3, no_model.MANUAL, left, right, 5.12)
+    assert table is None and fig is None
+    assert msg.startswith("Invalid input:") and "manual" in msg and reason in msg, msg
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "left,right",
+    [(None, np.nan), (None, np.inf), (-1e308, 1e308), (10**1000, 2.0), (2.0, 10**1000)],
+)
+def test_overflowing_or_halfblank_manual_bounds_are_refused_before_inference(
+    no_model, tmp_npz, valid_spectrum, left, right
+):
+    """A blank left with a NaN/Inf right used to fall back to Hz silently; -1e308..1e308 is finite
+    but its span overflows; float(10**1000) raises OverflowError, which is not a ValueError."""
+    path = tmp_npz(spec=valid_spectrum)
+    table, fig, msg = no_model.predict(path, 0.3, no_model.MANUAL, left, right, 5.12)
+    assert table is None and fig is None
+    assert msg.startswith("Invalid input:") and "manual" in msg, msg
+
+
+@pytest.mark.unit
+def test_overflowing_points_per_hz_is_refused_before_inference(no_model, tmp_npz, valid_spectrum):
+    path = tmp_npz(spec=valid_spectrum)
+    table, fig, msg = no_model.predict(path, 0.3, no_model.AUTO, None, None, 10**1000)
+    assert table is None and fig is None
+    assert msg.startswith("Invalid input:") and "finite" in msg, msg
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("mode", ["Auto", "None"])
+def test_manual_fields_are_ignored_outside_manual_mode(patch_model, tmp_npz, valid_spectrum, mode):
+    """Junk left in the Manual boxes must not block an Auto/None run that never reads them."""
+    path = tmp_npz(spectrum_padded=valid_spectrum, ppm_axis_padded=np.linspace(10.0, 0.0, 6144))
+    app = patch_model
+    table, _f, msg = app.predict(path, 0.3, getattr(app, mode.upper()), np.nan, 5.0, 5.12)
+    assert "Detected **3** multiplet(s)" in msg and table is not None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), "nan", "inf"])
+def test_nonfinite_points_per_hz_is_refused_before_inference(
+    no_model, tmp_npz, valid_spectrum, bad
+):
+    """NaN passes `<= 0` (every comparison with NaN is False) and +Inf is positive."""
+    path = tmp_npz(spectrum_padded=valid_spectrum, ppm_axis_padded=np.linspace(10.0, 0.0, 6144))
+    table, fig, msg = no_model.predict(path, 0.3, no_model.AUTO, None, None, bad)
+    assert table is None and fig is None
+    assert msg.startswith("Invalid input:") and "finite" in msg and "positive" in msg, msg
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "axis",
+    [
+        np.linspace(10.0, 0.0, 6144),
+        np.linspace(0.0, 10.0, 6144),
+        np.linspace(9.2, 5.2, 6144).astype(np.float32),
+    ],
+    ids=["decreasing", "increasing", "float32"],
+)
+def test_valid_axes_still_produce_a_ppm_table(patch_model, tmp_npz, valid_spectrum, axis):
+    path = tmp_npz(spectrum_padded=valid_spectrum, ppm_axis_padded=axis)
+    table, fig, msg = patch_model.predict(path, 0.3, patch_model.AUTO, None, None, 5.12)
+    assert "δ (PPM)" in table.columns and fig is not None
+    assert "Detected **3** multiplet(s)" in msg
+
+
+@pytest.mark.unit
+def test_manual_bounds_in_either_order_are_accepted(patch_model, tmp_npz, valid_spectrum):
+    path = tmp_npz(spec=valid_spectrum)
+    for left, right in ((8.0, 2.0), (2.0, 8.0)):
+        table, _f, _m = patch_model.predict(path, 0.3, patch_model.MANUAL, left, right, 5.12)
+        assert "δ (PPM)" in table.columns
 
 
 # --- predict_ui downloads ------------------------------------------------------------------------
@@ -341,3 +491,54 @@ def test_downloads_disabled_when_empty(patch_model, tmp_npz, valid_spectrum):
     assert table.empty
     assert not csv_btn.interactive and not json_btn.interactive
     assert _download_path(csv_btn) is None and _download_path(json_btn) is None
+
+
+# --- analytical pins: the fake model's centres are known, so the decoded numbers are too ----------
+# `conftest.DEFAULT_DETECTIONS` places multiplets at centre fractions 0.2 / 0.5 / 0.8 of the
+# extrema range [0, 6143] points. `decode_predictions` gives ppm = L + (centre / 6143) * (R - L) and
+# Hz = centre / points_per_hz, so every value below is derived from those, not copied from output.
+FRACTIONS = (0.2, 0.5, 0.8)
+
+
+def _expected_ppm(left: float, right: float) -> list[float]:
+    return [left + f * (right - left) for f in FRACTIONS]
+
+
+def _column(table, name: str) -> list[float]:
+    return [float(v) for v in table[name]]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "left,right", [(10.0, 0.0), (0.0, 10.0)], ids=["decreasing-axis", "increasing-axis"]
+)
+def test_auto_ppm_values_follow_the_axis_endpoints(
+    patch_model, tmp_npz, valid_spectrum, left, right
+):
+    axis = np.linspace(left, right, 6144)
+    path = tmp_npz(spectrum_padded=valid_spectrum, ppm_axis_padded=axis)
+    table, _f, _m = patch_model.predict(path, 0.3, patch_model.AUTO, None, None, 5.12)
+    assert _column(table, "δ (PPM)") == pytest.approx(_expected_ppm(left, right), abs=1e-4)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("left,right", [(8.0, 2.0), (2.0, 8.0)], ids=["8-to-2", "2-to-8"])
+def test_manual_ppm_values_follow_the_typed_bounds(
+    patch_model, tmp_npz, valid_spectrum, left, right
+):
+    table, _f, _m = patch_model.predict(
+        tmp_npz(spec=valid_spectrum), 0.3, patch_model.MANUAL, left, right, 5.12
+    )
+    assert _column(table, "δ (PPM)") == pytest.approx(_expected_ppm(left, right), abs=1e-4)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("pph", [5.12, 6.0])
+def test_hz_values_scale_inversely_with_points_per_hz(patch_model, tmp_npz, valid_spectrum, pph):
+    """6 points/Hz compresses the Hz scale by 5.12/6 for the same point positions."""
+    table, _f, _m = patch_model.predict(
+        tmp_npz(spec=valid_spectrum), 0.3, patch_model.NONE, None, None, pph
+    )
+    expected = [f * 6143 / pph for f in FRACTIONS]
+    # The table shows Hz to 0.1 Hz, so the tolerance is that display rounding (0.05) plus float32.
+    assert _column(table, "δ (HZ)") == pytest.approx(expected, abs=0.06)

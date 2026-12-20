@@ -16,7 +16,8 @@ re-proves the fix is present *at the pinned floor* and never opens these manifes
 the only thing that reads them.
 
 Kept deliberately free of `yaml` and of a bare `import tomllib`: PyYAML is not a dependency, and
-`tomllib` is 3.11+ while this package declares `requires-python = ">=3.10"` and CI runs a 3.10 leg.
+`tomllib` is 3.11+ and this package declares `requires-python = ">=3.11"`; the guard below only
+remains for a stray older interpreter.
 """
 
 from __future__ import annotations
@@ -60,13 +61,20 @@ def _environment_dependencies() -> list[str]:
     become part of the specifier.
     """
     lines = ENVIRONMENT_YML.read_text(encoding="utf-8").splitlines()
-    entries = [re.sub(r"^\s*-\s*", "", line) for line in lines if re.match(r"^\s*-\s", line)]
+    in_deps = False
+    entries: list[str] = []
+    for line in lines:
+        if re.match(r"^dependencies:\s*$", line):
+            in_deps = True
+            continue
+        if in_deps and re.match(r"^\s*-\s", line):
+            entries.append(re.sub(r"^\s*-\s*", "", line))
     return [re.sub(r"\s*#.*$", "", entry).strip() for entry in entries]
 
 
 def _requirement(specs: list[str], distribution: str) -> str:
     """The one requirement string for `distribution`, e.g. `gradio>=6.21,<7`."""
-    matches = [s for s in specs if re.match(rf"^{distribution}\b", s.strip())]
+    matches = [s for s in specs if re.match(rf"^{distribution}(?:[<>=!~;\[\s]|$)", s.strip())]
     assert len(matches) == 1, f"expected exactly one {distribution} requirement, got {matches}"
     return matches[0].strip()
 
@@ -141,6 +149,37 @@ def test_runtime_manifests_declare_the_same_fastai_requirement_as_the_model_extr
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("manifest", "read_specs", "dist_name"),
+    [
+        (
+            DEMO_REQUIREMENTS,
+            lambda: DEMO_REQUIREMENTS.read_text(encoding="utf-8").splitlines(),
+            "torch",
+        ),
+        (ENVIRONMENT_YML, _environment_dependencies, "pytorch"),
+    ],
+    ids=["requirements-demo", "environment-yml"],
+)
+def test_runtime_manifests_declare_the_same_torch_requirement_as_the_model_extra(
+    manifest, read_specs, dist_name
+):
+    """Both runtime manifests must carry the same torch ceiling as pyproject's model extra.
+
+    torch 2.16.0 removed `torch.jit.script`, which fastai 2.8.12 imports unconditionally at
+    module load (`fastai/layers.py:552`). Keeping `torch>=1.13,<2.16` aligned across
+    `pyproject.toml`, `deploy/requirements-demo.txt`, and `environment.yml` prevents Colab and
+    conda installs from drifting past the working torch ceiling.
+    """
+    packaged = _requirement(_model_extra(), "torch").removeprefix("torch")
+    declared = _requirement(read_specs(), dist_name).removeprefix(dist_name)
+    assert declared == packaged, (
+        f"{manifest.name} declares {dist_name}{declared!r} but pyproject's model extra "
+        f"declares torch{packaged!r}"
+    )
+
+
+@pytest.mark.unit
 def test_demo_manifest_covers_every_distribution_the_app_extra_names():
     """A manifest can drift by omission as well as by version.
 
@@ -155,3 +194,22 @@ def test_demo_manifest_covers_every_distribution_the_app_extra_names():
     declared = DEMO_REQUIREMENTS.read_text(encoding="utf-8")
     missing = [d for d in sorted(named) if not re.search(rf"^{d}\b", declared, re.M)]
     assert not missing, f"{DEMO_REQUIREMENTS.name} is missing {missing}"
+
+
+@pytest.mark.unit
+def test_space_pins_a_python_this_package_supports() -> None:
+    """The Hub's documented default Python is 3.10, which `requires-python = ">=3.11"` excludes.
+
+    Source: https://huggingface.co/docs/hub/spaces-config-reference (checked by the maintainer on
+    2026-11-09, not re-fetched here). Without `python_version` the Space would build on 3.10 and fail
+    to install the package, so the front-matter must name a supported minor explicitly.
+    """
+    front = SPACE_README.read_text(encoding="utf-8").split("---")[1]
+    match = re.search(r'^python_version:\s*"?(\d+\.\d+)"?\s*$', front, re.M)
+    assert match, "deploy/hf_space/README.md front-matter has no python_version (Hub default: 3.10)"
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    floor = re.search(r'^requires-python\s*=\s*">=\s*(\d+\.\d+)"', pyproject, re.M)
+    assert floor, "pyproject declares no requires-python floor"
+    chosen = tuple(int(p) for p in match.group(1).split("."))
+    assert chosen >= tuple(int(p) for p in floor.group(1).split("."))
+    assert match.group(1) in {"3.11", "3.12"}, "only interpreters the CI matrix runs may be pinned"
