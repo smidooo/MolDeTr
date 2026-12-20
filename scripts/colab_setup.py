@@ -811,24 +811,34 @@ class DemoProcess:
     ) -> None:
         self.proc = proc
         self.pgid = pgid
-        self._killpg: Callable[[int, int], Any] = (
-            killpg if killpg is not None else getattr(os, "killpg", os.kill)
+        self._killpg: Callable[[int, int], Any] | None = (
+            killpg if killpg is not None else getattr(os, "killpg", None)
         )
         self._done = False
+
+    def _require_killpg(
+        self, killpg: Callable[[int, int], Any] | None
+    ) -> Callable[[int, int], Any]:
+        fn = killpg if killpg is not None else self._killpg
+        if fn is None:
+            raise RuntimeError(
+                "DemoProcess requires POSIX os.killpg unless a custom killpg callable is supplied"
+            )
+        return fn
 
     def lines(self) -> Iterator[str]:
         for line in self.proc.stdout:
             yield line.rstrip("\n")
 
-    def _signal(self, killpg: Callable[[int, int], Any], sig: int) -> None:
+    def _signal(self, killpg: Callable[[int, int], Any] | None, sig: int) -> None:
         try:
-            killpg(self.pgid, sig)  # type: ignore[arg-type]
+            self._require_killpg(killpg)(self.pgid, sig)  # type: ignore[arg-type]
         except ProcessLookupError:
             pass
 
-    def _group_alive(self, killpg: Callable[[int, int], Any]) -> bool:
+    def _group_alive(self, killpg: Callable[[int, int], Any] | None) -> bool:
         try:
-            killpg(self.pgid, 0)  # type: ignore[arg-type]
+            self._require_killpg(killpg)(self.pgid, 0)  # type: ignore[arg-type]
         except ProcessLookupError:
             return False
         return True

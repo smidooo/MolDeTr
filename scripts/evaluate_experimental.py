@@ -45,8 +45,9 @@ def match_and_score(preds: list[dict], gts: list[dict], points_per_hz: float) ->
     """Nearest-shift greedy matching. NOT the article's metric; kept as a labelled secondary.
 
     It pairs co-located labels (one shared point, different proton counts) arbitrarily and has no
-    distance gate. On the same predictions it reads ~81 % of labels where the article's matcher
-    reads 85.0 % of labels (93.5 % of matched pairs, the denominator Table 1(d) uses).
+    distance gate. On the same live predictions it reads ~81 % of labels where the article's
+    matcher reads 85.0 % of labels (93.5 % of 200 matched pairs, vs the article's 92.1 % = 198/215
+    matched pairs, 90.0 % = 198/220 labels, and 93.5 % = 608/650 queries including 410 empty).
     """
     dshift: list[float] = []
     dj: list[float] = []
