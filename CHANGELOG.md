@@ -61,11 +61,11 @@ All notable changes to this project are documented here. The format is based on
   assumed. `[four-skills]`
 
 ### Fixed
-- **`gradio` capped below 6.29.** Gradio 6.29.1 broke the WebKit zoom-reset journey
-  (`test_spectrum_plot_zooms_and_resets[webkit]`): 3 of 3 runs failed on it, while unchanged `main`
-  passed 33 of 33 browser tests on 6.28.0. The specifier is `gradio>=6.21,<6.29` in both
-  `pyproject.toml` and `deploy/requirements-demo.txt`. WebKit is Safari, so the cause is being
-  investigated rather than the test relaxed.
+- **`gradio` temporary `<6.29` cap (later superseded by `>=6.21,<7`).** Gradio 6.29.1 initially
+  broke the WebKit zoom-reset journey (`test_spectrum_plot_zooms_and_resets[webkit]`), so the
+  specifier was temporarily pinned to `gradio>=6.21,<6.29`. Once upstream Gradio resolved the
+  regression and Pillow 13 required newer Gradio releases, both `pyproject.toml` and
+  `deploy/requirements-demo.txt` were lifted to `gradio>=6.21,<7` (see `Changed` above).
 - **Paper references:** the article has no "Table 4". The experimental metrics are Table 1(d)
   (README, `aggregate_experimental.py`, two test docstrings). README's "0.89 vs 0.90 is rounding"
   was wrong: the article's text gives 0.885 Hz and the committed pairs give 0.8986 Hz, a 0.014 Hz

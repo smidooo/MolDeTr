@@ -85,6 +85,12 @@ def _parse_args() -> argparse.Namespace:
     ap.add_argument(
         "--seeds", type=int, default=5, help="noise draws per ROI (run()'s noise_seed 0..N-1)"
     )
+    ap.add_argument(
+        "--decode-mode",
+        choices=("pooled", "group0"),
+        default="pooled",
+        help="decode all 80 pooled queries with NMS ('pooled', default) or article group 0 only ('group0')",
+    )
     args = ap.parse_args()
     if args.seeds < 1:
         ap.error("--seeds must be at least 1")
@@ -109,7 +115,13 @@ def _score_roi(model, extrema, path: str, args) -> tuple[Scores, int]:
     greedy_correct = 0
     for noise_seed in range(args.seeds):
         out = run(model, roi.spectrum, noise_seed=noise_seed)
-        preds = decode_predictions(out, extrema, roi.points_per_hz, threshold=args.threshold)
+        preds = decode_predictions(
+            out,
+            extrema,
+            roi.points_per_hz,
+            threshold=args.threshold,
+            decode_mode=args.decode_mode,
+        )
         for mode in scores:
             scores[mode].append(
                 match_hungarian(
@@ -126,9 +138,12 @@ def _score_roi(model, extrema, path: str, args) -> tuple[Scores, int]:
     return scores, greedy_correct
 
 
-def _report(scores: Scores, greedy_correct: int, n_seeds: int) -> None:
+def _report(scores: Scores, greedy_correct: int, n_seeds: int, decode_mode: str = "pooled") -> None:
     s = summarize(scores["faithful"])
-    print(f"\nOverall ({s.n_labels} labels = spin systems x {n_seeds} noise seeds), paper matcher:")
+    print(
+        f"\nOverall ({s.n_labels} labels = spin systems x {n_seeds} noise seeds, "
+        f"decode={decode_mode}), paper matcher:"
+    )
     print(f"  median |dd| = {s.median_dshift_hz:.2f} Hz   (paper {PAPER_MEDIAN_DSHIFT_HZ} Hz)")
     print(
         f"  median |dJ| = {s.median_dj_hz:.2f} Hz   (paper {PAPER_MEDIAN_DJ_HZ} Hz; "
@@ -179,7 +194,7 @@ def main() -> None:
         for mode in scores:
             scores[mode] += roi_scores[mode]
         greedy_correct += roi_greedy
-    _report(scores, greedy_correct, args.seeds)
+    _report(scores, greedy_correct, args.seeds, decode_mode=args.decode_mode)
 
 
 if __name__ == "__main__":

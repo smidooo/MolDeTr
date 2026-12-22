@@ -1,18 +1,15 @@
 {
-  "measured": "2026-08-27",
-  "note": "Measured from four non-pull_request Security runs after #49 fixed the pip-audit flags (82d39fb, 2026-08-08); the audit had never previously produced output. All four report the identical finding below. setuptools is pulled in by the CI runner's build toolchain via `pip install --upgrade pip pip-audit`, not declared as a project dependency (see pyproject.toml) -- pinning it here would not change what the runner image actually installs.",
+  "measured": "2026-12-22",
+  "note": "Updated 2026-12-22 from Security run 50975281658 on merged main (6fdc561). Pruned stale setuptools PYSEC-2026-3447 (fixed by setuptools>=84.1.0 in security.yml) and added reviewed baseline entry for pillow CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, no upstream fix released yet beyond pillow==13.0.0).",
   "runs_observed": [
-    "https://github.com/smidooo/MolDeTr/actions/runs/32900395452",
-    "https://github.com/smidooo/MolDeTr/actions/runs/32901672474",
-    "https://github.com/smidooo/MolDeTr/actions/runs/32933744669",
-    "https://github.com/smidooo/MolDeTr/actions/runs/32936796469"
+    "https://github.com/smidooo/MolDeTr/actions/runs/50975281658"
   ],
   "entries": [
     {
-      "package": "setuptools",
-      "id": "PYSEC-2026-3447",
-      "fix_versions": ["83.0.0"],
-      "note": "MANIFEST.in exclude/global-exclude directives ignored under some conditions when building an sdist. The `package` job in ci.yml does run `python -m build` (sdist + wheel), but this repo has no MANIFEST.in at all, so the affected directive path is not exercised. Runner-provided setuptools, not a declared project dependency. Accepted 2026-08-27; revisit if a MANIFEST.in is added, setuptools becomes a direct dependency, or the runner image's setuptools version changes."
+      "package": "pillow",
+      "id": "CVE-2026-137940",
+      "fix_versions": [],
+      "note": "GHSA-rr9w-vmjp-9cg9: PIL.ImageMath integer divide/modulo fails to guard INT32_MIN / -1 on crafted mode-I TIFF images, raising a hardware divide exception. pillow==13.0.0 is currently the latest PyPI release (no fixed version published). MolDeTr never calls PIL.ImageMath and never decodes untrusted TIFFs (pillow is only a transitive dependency of matplotlib and gradio). Accepted 2026-12-22; prune once a patched Pillow release is published and resolves cleanly."
     }
   ]
 }
