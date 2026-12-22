@@ -21,6 +21,8 @@ To use your own data, resample each region to the format below.
 |---|---|
 | Length | exactly **6144 points** |
 | Digital resolution | **5.12 points/Hz** (a **1200 Hz** window) |
+| Axis orientation | **decreasing ppm** (high to low δ, standard NMR convention). An increasing-ppm axis is accepted for display but warned on because the model was trained on decreasing-ppm arrays. |
+| Edge margin | keep peaks at least **300 points (~58.6 Hz)** from both window edges; peaks inside the border degrade predictions (the GUI flags this automatically). |
 | Values | **real** (absorption-mode). Complex input is reduced to its real part. |
 | Intensity | any *global* scale: each spectrum is min–max normalised, so overall receiver gain does not matter and no integral reference is needed. **Relative** intensities, SNR and line shape still matter. |
 | Field strength | not an input. MolDeTr works in Hz (largely field-agnostic), so 80–600 MHz spectra all map to the same 1200 Hz window. |

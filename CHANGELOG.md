@@ -18,9 +18,10 @@ All notable changes to this project are documented here. The format is based on
   keeps them. `[four-skills]`
 - **`tests/test_gui_experimental_rois.py`: the GUI's Detect path on all 13 experimental ROIs**, 5
   noise seeds, scored with the article's matcher (measured: 200/220 matched vs 215, median |Δδ| 0.92
-  Hz vs 0.885, |ΔJ| 0.17 Hz vs 0.20, proton accuracy 93.5 % of matched pairs vs 92.1 %). The nightly
-  guard now requires it, and four other key model tests, to PASS by name rather than counting
-  passes. `[four-skills]`
+  Hz vs 0.885, |ΔJ| 0.17 Hz vs 0.20, proton accuracy 85.0 % per label / 93.5 % of 200 matched pairs
+  vs the article's 90.0 % per label / 92.1 % of 215 matched pairs / 93.5 % of 650 queries). The
+  nightly guard now requires it, and four other key model tests, to PASS by name rather than
+  counting passes. `[four-skills]`
 - **An external dead-man's switch watches the three scheduled CI lanes** (`nightly.yml`,
   `integrations.yml`, `security.yml`). Each pings a URL from a repository secret via the new
   `.github/actions/heartbeat-ping` action on success, on `schedule`/`workflow_dispatch` runs only.
@@ -41,10 +42,15 @@ All notable changes to this project are documented here. The format is based on
 ### Changed
 - **`scripts/evaluate_experimental.py` now reports the article's metric.** It scored with a
   nearest-shift matcher and printed the result next to the article's figures, which came from a
-  proton-aware Hungarian matcher: on the same predictions it read ~81 % of labels against 85.0 %
-  (93.5 % of matched pairs, the article's denominator). It now pools 5 noise seeds, uses
-  `match_hungarian`, prints false positives and misses, and compares each figure with the article's
-  value in the same denominator. The nearest-shift score remains as a labelled secondary line.
+  proton-aware Hungarian matcher: on the same live predictions it read ~81 % of labels against
+  85.0 % per label (93.5 % of 200 matched pairs; the article's 93.5 % is 608/650 queries, 92.1 %
+  matched-only, and 90.0 % per label). It now pools 5 noise seeds, uses `match_hungarian`, prints
+  false positives and misses, and compares each figure with the article's value in the same
+  denominator. The nearest-shift score remains as a labelled secondary line.
+- **Dependency and runtime boundaries updated:** `requires-python` raised to `>=3.11`; `torch`
+  capped to `>=1.13,<2.16` (torch 2.16 removed `torch.jit.script` imported by `fastai 2.8.12`);
+  `fastdownload!=0.0.9` excluded on Windows (`fcntl` import); `gradio` range lifted to `>=6.21,<7`
+  for Pillow 13 compatibility (superseding the earlier `<6.29` cap).
 - **The nightly heartbeat pings only from `main`**, so a manual dispatch on a branch cannot reset
   the scheduled lane's dead-man's switch.
 - **`security.yml`'s `pip-audit` step is a baseline ratchet instead of permanently advisory.**
