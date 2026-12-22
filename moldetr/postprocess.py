@@ -59,14 +59,24 @@ def decode_predictions(
     threshold: float = 0.3,
     min_coupling_hz: float = 0.5,
     merge_tol_points: float = 20.0,
+    decode_mode: str = "pooled",
+    queries_per_group: int = 10,
 ) -> list[dict]:
     """Decode a ``(num_queries, num_classes + num_params)`` output block into predictions.
 
     Queries whose maximum class probability is below ``threshold`` are treated as
     "no object" and dropped. Chemical shift and couplings are converted from model points
     to Hz using ``points_per_hz`` (and to ppm if ``ppm_left``/``ppm_right`` are given).
+
+    ``decode_mode`` selects between ``"pooled"`` (default: decode all query groups and collapse
+    near-duplicates within ``merge_tol_points``) and ``"group0"`` (decode only the first
+    ``queries_per_group`` rows, matching the original article's evaluation without cross-group NMS).
     """
+    if decode_mode not in ("pooled", "group0"):
+        raise ValueError(f"Unknown decode_mode {decode_mode!r}; expected 'pooled' or 'group0'.")
     output = np.asarray(output.detach().cpu()) if hasattr(output, "detach") else np.asarray(output)
+    if decode_mode == "group0":
+        output = output[:queries_per_group]
     results = []
     for query in output:
         logits, params = query[:num_classes], query[num_classes:]
@@ -95,6 +105,8 @@ def decode_predictions(
                 "coupling_constants_hz": sorted(couplings_hz, reverse=True),
             }
         )
+    if decode_mode == "group0":
+        return sorted(results, key=lambda r: r["chemical_shift_in_points"])
     return _merge(results, merge_tol_points)
 
 

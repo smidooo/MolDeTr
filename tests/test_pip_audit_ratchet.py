@@ -148,12 +148,13 @@ def test_committed_baseline_parses_and_every_entry_is_shaped_correctly():
 
 
 @pytest.mark.unit
-def test_committed_baseline_covers_the_measured_setuptools_finding():
-    """This is the specific floor measured 2026-08-27 (see CLAUDE.md / the security decision note);
-    a baseline that has drifted away from it would make the ratchet fail on a known-accepted pair."""
+def test_committed_baseline_covers_the_measured_pillow_finding():
+    """This is the specific floor measured 2026-12-22 (issue #115: unpatched Pillow 13.0.0
+    PIL.ImageMath TIFF CVE-2026-137940; earlier setuptools PYSEC-2026-3447 was resolved upstream
+    and pruned); a baseline that drifts away from it would fail the ratchet on a known-accepted pair."""
     baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     pairs = {(e["package"], e["id"]) for e in baseline["entries"]}
-    assert ("setuptools", "PYSEC-2026-3447") in pairs
+    assert ("pillow", "CVE-2026-137940") in pairs
 
 
 @pytest.mark.unit

@@ -110,8 +110,15 @@ def main() -> None:
     amplitudes, cal, ground_truth = (
         (demo_spectrum(), {}, []) if args.demo else load_input(args.input)
     )
+    ppm_left = args.ppm_left if args.ppm_left is not None else cal.get("ppm_left")
+    ppm_right = args.ppm_right if args.ppm_right is not None else cal.get("ppm_right")
     try:
-        validate_spectrum(amplitudes, points_per_hz=args.points_per_hz)
+        validate_spectrum(
+            amplitudes,
+            points_per_hz=args.points_per_hz,
+            ppm_left=ppm_left,
+            ppm_right=ppm_right,
+        )
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     model = load_checkpoint(build_model(), args.checkpoint)
@@ -120,8 +127,6 @@ def main() -> None:
     # changed nothing about the injected noise -- --seed 42 and --seed 999 gave identical output.
     # Default output is unchanged: the flag's default was moved to 0 to match the noise default.
     output = run(model, amplitudes, noise_seed=args.seed)
-    ppm_left = args.ppm_left if args.ppm_left is not None else cal.get("ppm_left")
-    ppm_right = args.ppm_right if args.ppm_right is not None else cal.get("ppm_right")
     predictions = decode_predictions(
         output,
         load_extrema(args.extrema),

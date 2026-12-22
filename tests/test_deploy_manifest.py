@@ -213,3 +213,23 @@ def test_space_pins_a_python_this_package_supports() -> None:
     chosen = tuple(int(p) for p in match.group(1).split("."))
     assert chosen >= tuple(int(p) for p in floor.group(1).split("."))
     assert match.group(1) in {"3.11", "3.12"}, "only interpreters the CI matrix runs may be pinned"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("workflow", ["ci.yml", "nightly.yml", "security.yml"])
+def test_workflows_declare_the_same_torch_requirement_as_the_model_extra(workflow: str) -> None:
+    """Every CPU-torch pre-install line in CI workflows must carry pyproject's torch specifier."""
+    packaged = _requirement(_model_extra(), "torch")
+    wf_path = REPO / ".github" / "workflows" / workflow
+    text = wf_path.read_text(encoding="utf-8")
+    install_lines = [
+        line.strip()
+        for line in text.splitlines()
+        if "pip install" in line and "download.pytorch.org/whl/cpu" in line
+    ]
+    assert install_lines, f"{workflow} has no CPU-torch pip install lines"
+    for line in install_lines:
+        assert f'"{packaged}"' in line, (
+            f"{workflow} CPU-torch install line {line!r} does not pin {packaged!r} "
+            "from pyproject.toml"
+        )

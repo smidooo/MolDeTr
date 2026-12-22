@@ -101,8 +101,9 @@ Two reporting paths exist:
   returns the full coupling set.
 
 The experimental labels used by the matcher carry at most one coupling, so agreement on that benchmark
-cannot establish general full-set recovery. Coupling recovery is reliable for **≤ 3 distinct**
-couplings per multiplet.
+cannot establish general full-set recovery; live paths report only `max J` per multiplet, and
+synthetic training targets cover up to three distinct couplings per multiplet via the 4-statistic
+embedding.
 
 ## A note on input noise (why the live tools inject it)
 

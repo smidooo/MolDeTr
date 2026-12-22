@@ -120,3 +120,33 @@ def test_regression_stats_mae_and_r2():
     assert r["mae_dshift_hz"] == 0.0 and r["r2_dshift"] == 1.0  # shifts exact
     assert r["mae_dJ_hz"] == 1.0  # coupling errors |0|, |2| -> mean 1.0
     assert abs(r["r2_dJ"] - (1 - 4 / 4.5)) < 1e-9  # ss_res=4, ss_tot=4.5
+
+
+def test_decode_group0_uses_only_first_query_group():
+    """group0 mode restricts decoding to the first `queries_per_group` slots (article protocol)."""
+    n_classes, n_params = 5, 7
+    output = np.full((20, n_classes + n_params), -10.0)
+    # Slot 2 (in group 0): strong 1H peak at center 0.25
+    output[2, 0] = 5.0
+    output[2, n_classes] = 0.25
+    # Slot 12 (in group 1): strong 2H peak at center 0.75
+    output[12, 1] = 5.0
+    output[12, n_classes] = 0.75
+
+    pooled = decode_predictions(
+        output, EXTREMA, points_per_hz=5.12, threshold=0.3, decode_mode="pooled"
+    )
+    group0 = decode_predictions(
+        output, EXTREMA, points_per_hz=5.12, threshold=0.3, decode_mode="group0"
+    )
+    assert len(pooled) == 2
+    assert len(group0) == 1
+    assert group0[0]["proton_count"] == PROTON_COUNTS[0] == 1
+
+
+def test_decode_rejects_unknown_decode_mode():
+    import pytest
+
+    q = np.zeros((1, 12))
+    with pytest.raises(ValueError, match="decode_mode"):
+        decode_predictions(q, EXTREMA, points_per_hz=5.12, decode_mode="invalid")
